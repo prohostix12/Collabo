@@ -7964,7 +7964,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                           <div className="min-w-0">
                                             <h4
                                               onClick={() => handleEditProduct(p)}
-                                              className="font-bold text-slate-800 dark:text-white line-clamp-1 hover:text-orange-500 cursor-pointer transition-colors"
+                                              className="text-xs font-semibold text-slate-800 dark:text-white line-clamp-1 hover:text-orange-500 cursor-pointer transition-colors"
                                             >
                                               {p.name}
                                             </h4>
