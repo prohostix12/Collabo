@@ -233,6 +233,21 @@ const AdminDashboard = () => {
     }
   };
 
+  const handleSaveSellerCommission = async (userId, rawRate) => {
+    try {
+      const payload = rawRate === '' || rawRate === null || rawRate === undefined
+        ? { commission_rate: null }
+        : { commission_rate: Number(rawRate) };
+      const res = await api.post(`/auth/admin/seller-commission/${userId}/`, payload);
+      toast.success(res.data?.message || 'Commission updated');
+      fetchSellers(sellerTab);
+      return true;
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to update commission');
+      return false;
+    }
+  };
+
   const handleRejectSeller = async (userId) => {
     try {
       await api.post(`/auth/admin/reject-seller/${userId}/`, { rejection_reason: 'Rejected by admin' });
@@ -607,7 +622,7 @@ const AdminDashboard = () => {
                   <table className="w-full text-left">
                     <thead>
                       <tr className="border-b border-gray-100 dark:border-gray-700">
-                        {['Store', 'User', 'Tax ID', 'Joined', 'Status', 'Actions'].map(h => (
+                        {['Store', 'User', 'Tax ID', 'Commission', 'Joined', 'Status', 'Actions'].map(h => (
                           <th key={h} className="px-4 py-2.5 text-[10px] font-medium text-gray-500 uppercase tracking-wider">{h}</th>
                         ))}
                       </tr>
@@ -625,6 +640,7 @@ const AdminDashboard = () => {
                             onSuspend={() => openConfirmModal(seller, 'suspend-seller')}
                             onReactivate={() => openConfirmModal(seller, 'reactivate-seller')}
                             onEditStore={() => setEditingStoreSeller(seller)}
+                            onSaveCommission={(rate) => handleSaveSellerCommission(seller.user, rate)}
                           />
                         ))}
                       </AnimatePresence>
@@ -983,8 +999,24 @@ const ConfirmationModal = ({ influencer, action, onConfirm, onCancel }) => {
     </motion.div>
   );
 };
-const SellerRow = ({ seller, index, onApprove, onReject, onSuspend, onReactivate, onViewDetails, onEditStore }) => {
+const SellerRow = ({ seller, index, onApprove, onReject, onSuspend, onReactivate, onViewDetails, onEditStore, onSaveCommission }) => {
   const status = seller.verification_status || 'pending';
+  const hasCustomRate = seller.commission_rate !== null && seller.commission_rate !== undefined && seller.commission_rate !== '';
+  const [editingRate, setEditingRate] = React.useState(false);
+  const [rateVal, setRateVal] = React.useState(hasCustomRate ? String(Number(seller.commission_rate)) : '');
+  const [savingRate, setSavingRate] = React.useState(false);
+
+  React.useEffect(() => {
+    setRateVal(hasCustomRate ? String(Number(seller.commission_rate)) : '');
+  }, [seller.commission_rate, hasCustomRate]);
+
+  const submitRate = async (valToSave) => {
+    setSavingRate(true);
+    const ok = await onSaveCommission(valToSave);
+    setSavingRate(false);
+    if (ok) setEditingRate(false);
+  };
+
   return (
     <motion.tr initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ delay: index * 0.03 }}
       className="border-b border-gray-50 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
@@ -1001,6 +1033,62 @@ const SellerRow = ({ seller, index, onApprove, onReject, onSuspend, onReactivate
         <p className="text-[10px] text-gray-400">{seller.user_email}</p>
       </td>
       <td className="py-2.5 px-4 text-[10px] text-gray-500 font-mono">{seller.tax_id || 'N/A'}</td>
+      <td className="py-2.5 px-4">
+        {editingRate ? (
+          <div className="flex items-center gap-1">
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="0.5"
+              value={rateVal}
+              onChange={(e) => setRateVal(e.target.value)}
+              placeholder="%"
+              className="w-16 px-2 py-1 text-[11px] font-bold rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-[#1B6B6B]"
+            />
+            <button
+              type="button"
+              disabled={savingRate}
+              onClick={() => submitRate(rateVal)}
+              className="px-2 py-1 rounded-md bg-[#0B353B] text-white text-[10px] font-bold hover:bg-[#135562] disabled:opacity-50"
+            >
+              Save
+            </button>
+            {hasCustomRate && (
+              <button
+                type="button"
+                disabled={savingRate}
+                onClick={() => submitRate(null)}
+                title="Reset to global default"
+                className="px-1.5 py-1 rounded-md bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] font-semibold hover:bg-gray-200"
+              >
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setEditingRate(false)}
+              className="px-1 py-1 text-[10px] text-gray-400 hover:text-gray-600 font-bold"
+            >
+              ✕
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setEditingRate(true)}
+            title="Click to set custom platform commission for this seller"
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold transition-colors ${
+              hasCustomRate
+                ? 'bg-[#EAF5F5] text-[#135562] ring-1 ring-[#CBEBE8] hover:bg-[#d8eeee]'
+                : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200'
+            }`}
+          >
+            {hasCustomRate ? `Custom: ${Number(seller.commission_rate)}%` : 'Global'}
+            <span className="opacity-60">✎</span>
+          </button>
+        )}
+      </td>
       <td className="py-2.5 px-4 text-[10px] text-gray-500">{new Date(seller.created_at).toLocaleDateString()}</td>
       <td className="py-2.5 px-4">
         <span className={`inline-flex items-center gap-1 text-[10px] font-medium capitalize ${
@@ -1170,7 +1258,9 @@ const AdminSellerPayouts = () => {
   const [payouts, setPayouts] = React.useState([]);
   const [statusFilter, setStatusFilter] = React.useState('pending');
   const [processing, setProcessing] = React.useState(null);
+  const [expandedId, setExpandedId] = React.useState(null);
   const [bankRef, setBankRef] = React.useState('');
+  const [adminNote, setAdminNote] = React.useState('');
 
   const fetchPayouts = React.useCallback(() => {
     api.get(`/ecommerce/admin/seller-payouts/${statusFilter ? `?status=${statusFilter}` : ''}`)
@@ -1183,20 +1273,28 @@ const AdminSellerPayouts = () => {
   const processAction = async (id, action) => {
     try {
       await api.post(`/ecommerce/admin/seller-payouts/${id}/process/`, {
-        action, bank_reference: bankRef, admin_note: action === 'reject' ? 'Rejected by admin' : '',
+        action,
+        bank_reference: bankRef,
+        admin_note: adminNote || (action === 'reject' ? 'Rejected by admin' : ''),
       });
       toast.success(`Payout ${action === 'complete' ? 'completed' : 'rejected'}`);
-      setProcessing(null); setBankRef('');
+      setProcessing(null); setBankRef(''); setAdminNote('');
       fetchPayouts();
     } catch (err) { toast.error(err.response?.data?.error || 'Failed'); }
   };
 
+  const copyField = (val, label) => {
+    if (!val) return;
+    navigator.clipboard?.writeText(String(val));
+    toast.success(`${label} copied`);
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 flex-wrap">
         {['pending', 'processing', 'completed', 'rejected', ''].map(s => (
           <button key={s} onClick={() => setStatusFilter(s)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${statusFilter === s ? 'bg-violet-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'}`}>
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition-colors ${statusFilter === s ? 'bg-[#0B353B] text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200'}`}>
             {s || 'All'}
           </button>
         ))}
@@ -1205,38 +1303,210 @@ const AdminSellerPayouts = () => {
         <p className="text-sm text-gray-500 text-center py-8">No payouts found.</p>
       ) : (
         <div className="space-y-3">
-          {payouts.map(p => (
-            <div key={p.id} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-gray-900 dark:text-white text-sm">₹{parseFloat(p.amount).toLocaleString()}</span>
-                  <span className="text-xs text-gray-500 ml-2">by {p.seller_username}</span>
-                  <span className="text-xs text-gray-400 ml-2">{new Date(p.requested_at).toLocaleDateString()}</span>
+          {payouts.map(p => {
+            const elig = p.eligibility;
+            const sd = p.seller_details;
+            const isExpanded = expandedId === p.id || processing === p.id;
+            return (
+              <div key={p.id} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-extrabold text-[#0C2538] dark:text-white text-base">
+                      ₹{parseFloat(p.amount).toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                      {sd?.store_name ? `${sd.store_name} (${p.seller_username})` : p.seller_username}
+                    </span>
+                    <span className="text-[11px] text-gray-400">
+                      {new Date(p.requested_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    {elig && (
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        elig.is_eligible
+                          ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                          : 'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
+                      }`}>
+                        {elig.is_eligible ? '✓ Eligible' : '⚠ Check Eligibility'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      p.status === 'completed' ? 'bg-emerald-100 text-emerald-700' :
+                      p.status === 'rejected' ? 'bg-rose-100 text-rose-700' :
+                      p.status === 'processing' ? 'bg-sky-100 text-sky-700' :
+                      'bg-amber-100 text-amber-700'
+                    }`}>{p.status}</span>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(expandedId === p.id ? null : p.id)}
+                      className="text-[11px] font-bold text-[#1B6B6B] hover:underline px-2 py-1 rounded-lg bg-[#EAF5F5] dark:bg-teal-950/40"
+                    >
+                      {isExpanded ? 'Hide Details' : 'Verify Details'}
+                    </button>
+                    {p.status === 'pending' && processing !== p.id && (
+                      <button
+                        type="button"
+                        onClick={() => { setProcessing(p.id); setExpandedId(p.id); }}
+                        className="text-[11px] font-bold text-white bg-[#F26B3A] hover:bg-[#E05A2B] px-3 py-1 rounded-lg transition-colors"
+                      >
+                        Process
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                    p.status === 'completed' ? 'bg-green-100 text-green-700' :
-                    p.status === 'rejected' ? 'bg-red-100 text-red-700' :
-                    p.status === 'processing' ? 'bg-blue-100 text-blue-700' :
-                    'bg-yellow-100 text-yellow-700'
-                  }`}>{p.status}</span>
-                  {p.status === 'pending' && processing !== p.id && (
-                    <button onClick={() => setProcessing(p.id)} className="text-[10px] font-bold text-violet-600 hover:underline">Process</button>
-                  )}
-                </div>
+
+                {/* Expandable Verification & Bank Details Panel */}
+                {isExpanded && (
+                  <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    {/* Left: Seller KYC & Bank Details */}
+                    <div className="rounded-xl bg-slate-50 dark:bg-gray-900/50 border border-slate-200/70 dark:border-gray-700 p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Seller Bank &amp; KYC</h4>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${
+                          sd?.verification_status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                        }`}>
+                          KYC: {sd?.verification_status || 'Not found'}
+                        </span>
+                      </div>
+                      {sd ? (
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500">Store / Email</span>
+                            <span className="font-semibold text-[#0C2538] dark:text-white text-right">{sd.store_name} · {p.seller_email || p.seller_username}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500">Bank Name</span>
+                            <span className="font-semibold text-[#0C2538] dark:text-white">{sd.bank_name || '—'}</span>
+                          </div>
+                          <div className="flex justify-between gap-2 items-center">
+                            <span className="text-slate-500">Account Number</span>
+                            <button
+                              type="button"
+                              onClick={() => copyField(sd.bank_account_number, 'Account number')}
+                              className="font-mono font-bold text-[#135562] dark:text-teal-300 hover:underline"
+                              title="Click to copy"
+                            >
+                              {sd.bank_account_number || '—'}
+                            </button>
+                          </div>
+                          <div className="flex justify-between gap-2 items-center">
+                            <span className="text-slate-500">IFSC Code</span>
+                            <button
+                              type="button"
+                              onClick={() => copyField(sd.bank_ifsc, 'IFSC code')}
+                              className="font-mono font-bold text-[#135562] dark:text-teal-300 hover:underline"
+                              title="Click to copy"
+                            >
+                              {sd.bank_ifsc || '—'}
+                            </button>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500">Tax ID (GSTIN/PAN)</span>
+                            <span className="font-mono font-semibold text-slate-700 dark:text-gray-300">{sd.tax_id || '—'}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-rose-600 font-medium">Seller profile / bank details not found.</p>
+                      )}
+                    </div>
+
+                    {/* Right: Eligibility & Earnings Verification */}
+                    <div className="rounded-xl bg-slate-50 dark:bg-gray-900/50 border border-slate-200/70 dark:border-gray-700 p-3.5 space-y-2">
+                      <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Eligibility &amp; Balance Check</h4>
+                      {elig ? (
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500">Delivered &amp; Paid Orders</span>
+                            <span className="font-bold text-[#0C2538] dark:text-white">{elig.delivered_orders_count} orders (₹{Number(elig.total_revenue).toLocaleString('en-IN')})</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500">Platform Commission ({elig.commission_rate}%)</span>
+                            <span className="font-semibold text-rose-600">-₹{Number(elig.platform_fee).toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500">Net Seller Earnings</span>
+                            <span className="font-bold text-[#0C2538] dark:text-white">₹{Number(elig.net_earnings).toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500">Already Paid / Other Pending</span>
+                            <span className="font-semibold text-slate-600 dark:text-gray-300">
+                              ₹{Number(elig.completed_payouts).toLocaleString('en-IN')} / ₹{Number(elig.other_pending_payouts).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2 pt-1.5 border-t border-slate-200 dark:border-gray-700">
+                            <span className="font-bold text-[#0C2538] dark:text-white">Eligible Balance</span>
+                            <span className={`font-extrabold ${elig.balance_ok ? 'text-emerald-600' : 'text-rose-600'}`}>
+                              ₹{Number(elig.eligible_balance).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-500">Remaining After This Payout</span>
+                            <span className="font-bold text-[#1B6B6B]">₹{Number(elig.remaining_after).toLocaleString('en-IN')}</span>
+                          </div>
+                          {elig.issues?.length > 0 && (
+                            <div className="mt-2 p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] text-rose-700 dark:text-rose-300 font-semibold">
+                              {elig.issues.join(' · ')}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-slate-400">Eligibility summary unavailable.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {processing === p.id && (
+                  <div className="mt-3 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center border-t border-gray-100 dark:border-gray-700 pt-3">
+                    <input
+                      type="text"
+                      value={bankRef}
+                      onChange={(e) => setBankRef(e.target.value)}
+                      placeholder="Bank reference / UTR number"
+                      className="flex-1 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg py-1.5 px-3 text-xs focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/25 dark:text-white"
+                    />
+                    <input
+                      type="text"
+                      value={adminNote}
+                      onChange={(e) => setAdminNote(e.target.value)}
+                      placeholder="Optional note (e.g. reason if rejecting)"
+                      className="flex-1 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg py-1.5 px-3 text-xs focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/25 dark:text-white"
+                    />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => processAction(p.id, 'complete')}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg transition-colors"
+                      >
+                        Mark Completed
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => processAction(p.id, 'reject')}
+                        className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg transition-colors"
+                      >
+                        Reject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setProcessing(null); setBankRef(''); setAdminNote(''); }}
+                        className="text-xs text-gray-400 hover:text-gray-600 font-bold px-2 py-1.5"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {(p.bank_reference || p.admin_note) && (
+                  <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-gray-500">
+                    {p.bank_reference && <span>UTR / Ref: <strong className="text-gray-700 dark:text-gray-300">{p.bank_reference}</strong></span>}
+                    {p.admin_note && <span>Note: {p.admin_note}</span>}
+                  </div>
+                )}
               </div>
-              {processing === p.id && (
-                <div className="mt-3 flex gap-2 items-end border-t border-gray-100 dark:border-gray-700 pt-3">
-                  <input type="text" value={bankRef} onChange={(e) => setBankRef(e.target.value)}
-                    placeholder="Bank reference / UTR" className="flex-1 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg py-1.5 px-3 text-xs focus:outline-none dark:text-white" />
-                  <button onClick={() => processAction(p.id, 'complete')} className="bg-green-500 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg">Complete</button>
-                  <button onClick={() => processAction(p.id, 'reject')} className="bg-red-500 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg">Reject</button>
-                  <button onClick={() => { setProcessing(null); setBankRef(''); }} className="text-[10px] text-gray-400 font-bold">Cancel</button>
-                </div>
-              )}
-              {p.bank_reference && <p className="text-[10px] text-gray-400 mt-1">Ref: {p.bank_reference}</p>}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

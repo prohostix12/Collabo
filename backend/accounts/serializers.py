@@ -178,7 +178,7 @@ class SellerProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = SellerProfile
         fields = '__all__'
-        read_only_fields = ('user', 'verification_status', 'rejection_reason',
+        read_only_fields = ('user', 'verification_status', 'rejection_reason', 'commission_rate',
                             'kyc_document_file', 'bank_document_file')
 
     def get_kyc_document_url(self, obj):

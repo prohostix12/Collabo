@@ -820,7 +820,142 @@ function SellerSupportSection({ user }) {
   );
 }
 
-function SellerRegistrationWidget() {
+function SellerLoginModal({ isOpen, onClose, onSuccess, onSwitchToRegister }) {
+  const { login } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (!email.trim()) { setError('Please enter your email address'); return; }
+    if (!password) { setError('Please enter your password'); return; }
+    setSubmitting(true);
+    try {
+      const result = await login(email.trim(), password);
+      if (result.success) {
+        setEmail('');
+        setPassword('');
+        onSuccess();
+      } else {
+        setError(result.error || 'Invalid email or password');
+      }
+    } catch {
+      setError('Unable to sign in right now. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-[2px]"
+      onClick={() => !submitting && onClose()}
+    >
+      <div
+        className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#0C2538] via-[#1B6B6B] to-[#F26B3A]" />
+
+        <div className="px-6 py-5 bg-[#F8FBFD] border-b border-slate-100 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 p-1.5 shadow-xs flex items-center justify-center shrink-0">
+              <img src="/favicon-192.png" alt="Collabo" className="w-full h-full object-contain" />
+            </div>
+            <div>
+              <h3 className="text-base font-extrabold text-[#0C2538] leading-snug">Seller Login</h3>
+              <p className="text-[11px] text-gray-500">Sign in to your Collabo Seller account</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-white transition-colors"
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {error && (
+            <div className="bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 text-xs text-red-600 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-[11px] font-semibold text-gray-600 mb-1.5">Email Address</label>
+            <div className="relative">
+              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input
+                type="email"
+                required
+                autoFocus
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@business.com"
+                className="w-full pl-10 pr-3.5 py-2.5 border border-gray-200 rounded-xl text-[13px] text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/25 focus:border-[#1B6B6B] transition-all"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-gray-600 mb-1.5">Password</label>
+            <div className="relative">
+              <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input
+                type={showPw ? 'text' : 'password'}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                className="w-full pl-10 pr-10 py-2.5 border border-gray-200 rounded-xl text-[13px] text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/25 focus:border-[#1B6B6B] transition-all"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw(!showPw)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                aria-label={showPw ? 'Hide password' : 'Show password'}
+              >
+                {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full bg-[#F26B3A] hover:bg-[#E05A2B] disabled:opacity-60 text-white text-[13.5px] font-bold py-3 rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2"
+          >
+            {submitting ? 'Signing in...' : <>Login to Seller Hub <ArrowRight className="w-4 h-4" /></>}
+          </button>
+
+          <p className="text-center text-[11.5px] text-gray-500 pt-1">
+            New to Collabo?{' '}
+            <button
+              type="button"
+              onClick={onSwitchToRegister}
+              className="text-[#1B6B6B] font-bold hover:underline"
+            >
+              Start Selling →
+            </button>
+          </p>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function SellerRegistrationWidget({ onOpenLogin }) {
   const { register, user, fetchUser } = useAuth();
   const [phase, setPhase] = useState(user ? 'kyc' : 'register');
   const [regForm, setRegForm] = useState({ email: '', username: '', password: '', phone: '' });
@@ -1112,7 +1247,14 @@ function SellerRegistrationWidget() {
         >
           {verifyResendBusy ? 'Sending...' : 'Resend verification email'}
         </button>
-        <p className="text-[9px] text-gray-400 text-center">Already verified? <a href="/" className="text-orange-600 font-medium hover:underline">Login on store</a></p>
+        <p className="text-[9px] text-gray-400 text-center">
+          Already verified?{' '}
+          {onOpenLogin ? (
+            <button type="button" onClick={onOpenLogin} className="text-orange-600 font-medium hover:underline">Login here</button>
+          ) : (
+            <a href="/" className="text-orange-600 font-medium hover:underline">Login on store</a>
+          )}
+        </p>
       </div>
     );
   }
@@ -1163,7 +1305,14 @@ function SellerRegistrationWidget() {
         <button type="submit" disabled={regLoading} className="w-full bg-orange-600 hover:bg-orange-700 text-white text-[12px] font-medium py-2.5 rounded-lg transition-colors disabled:opacity-50">
           {regLoading ? 'Creating...' : 'Create Account & Continue'}
         </button>
-        <p className="text-[9px] text-gray-400 text-center">Already have an account? <a href="/" className="text-orange-600 font-medium hover:underline">Login on store</a></p>
+        <p className="text-[9px] text-gray-400 text-center">
+          Already have an account?{' '}
+          {onOpenLogin ? (
+            <button type="button" onClick={onOpenLogin} className="text-orange-600 font-medium hover:underline">Login here</button>
+          ) : (
+            <a href="/" className="text-orange-600 font-medium hover:underline">Login on store</a>
+          )}
+        </p>
       </form>
     );
   }
@@ -1403,9 +1552,25 @@ export default function SellOnCollabo({ page = 'home' }) {
   const [showGoTop, setShowGoTop] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [selectedTool, setSelectedTool] = useState(null);
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [justLoggedIn, setJustLoggedIn] = useState(false);
   // Keep the form collapsed on first load; show it once the seller taps "Start Selling",
   // or immediately if they're already logged in / mid-application (so they can resume).
   const [showRegister, setShowRegister] = useState(!!user || location.hash === '#register');
+
+  useEffect(() => {
+    if (!justLoggedIn || !user) return;
+    setJustLoggedIn(false);
+    setShowLoginModal(false);
+    if (user.user_type === 'seller' || user.seller_profile?.verification_status === 'approved') {
+      navigate('/dashboard');
+    } else {
+      setShowRegister(true);
+      if (!isHowItWorksPage) {
+        navigate('/sell/how-it-works#register');
+      }
+    }
+  }, [justLoggedIn, user, isHowItWorksPage, navigate]);
 
   const revealRegister = () => {
     setSelectedTool(null);
@@ -1519,12 +1684,13 @@ export default function SellOnCollabo({ page = 'home' }) {
 
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             {!user && !authLoading && (
-              <a
-                href="/"
+              <button
+                type="button"
+                onClick={() => setShowLoginModal(true)}
                 className="px-4 sm:px-5 py-2 rounded-full bg-white/85 backdrop-blur-xs border border-[#0C2538] text-[#0C2538] hover:bg-white text-[12.5px] sm:text-[13px] font-semibold transition-colors"
               >
                 Seller Login
-              </a>
+              </button>
             )}
             {user && (user.user_type === 'seller' || user.seller_profile?.verification_status === 'approved') ? (
               <a
@@ -1630,7 +1796,7 @@ export default function SellOnCollabo({ page = 'home' }) {
 
                     <div className="p-6 sm:p-7">
                       {showRegister ? (
-                        <SellerRegistrationWidget />
+                        <SellerRegistrationWidget onOpenLogin={() => setShowLoginModal(true)} />
                       ) : (
                         <div className="space-y-6">
                           {/* 3-Step Onboarding Preview */}
@@ -1688,9 +1854,13 @@ export default function SellOnCollabo({ page = 'home' }) {
                               </span>
                               <span>
                                 Already a seller?{' '}
-                                <a href="/" className="text-[#027CD5] font-semibold hover:underline">
+                                <button
+                                  type="button"
+                                  onClick={() => setShowLoginModal(true)}
+                                  className="text-[#027CD5] font-semibold hover:underline"
+                                >
                                   Login
-                                </a>
+                                </button>
                               </span>
                             </div>
                           </div>
@@ -2141,18 +2311,13 @@ export default function SellOnCollabo({ page = 'home' }) {
           {/* Fees & Commission — Compact, Standard Collabo Split Card */}
           <section id="pricing" className="bg-[#F6FAFB] border-b border-slate-200/80 scroll-mt-16">
             <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
-                <div>
-                  <span className="inline-block text-[10.5px] font-bold uppercase tracking-wider text-[#1B6B6B] bg-[#EAF5F5] border border-[#CBEBE8] px-2.5 py-0.5 rounded-full mb-2">
-                    Transparent Pricing
-                  </span>
-                  <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0C2538] tracking-tight">
-                    Keep more of every sale on <span className="text-[#1B6B6B]">Collabo</span>
-                  </h2>
-                </div>
-                <p className="text-xs sm:text-[13px] text-gray-500 max-w-sm">
-                  No hidden subscriptions, no listing charges, and 0% commission.
-                </p>
+              <div className="mb-6">
+                <span className="inline-block text-[10.5px] font-bold uppercase tracking-wider text-[#1B6B6B] bg-[#EAF5F5] border border-[#CBEBE8] px-2.5 py-0.5 rounded-full mb-2">
+                  Transparent Pricing
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0C2538] tracking-tight">
+                  Keep more of every sale on <span className="text-[#1B6B6B]">Collabo</span>
+                </h2>
               </div>
 
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-[0_10px_30px_rgba(12,37,56,0.06)] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
@@ -2294,6 +2459,16 @@ export default function SellOnCollabo({ page = 'home' }) {
           </div>
         </div>
       </footer>
+
+      <SellerLoginModal
+        isOpen={showLoginModal}
+        onClose={() => setShowLoginModal(false)}
+        onSuccess={() => setJustLoggedIn(true)}
+        onSwitchToRegister={() => {
+          setShowLoginModal(false);
+          revealRegister();
+        }}
+      />
 
       {selectedTool && (
         <div

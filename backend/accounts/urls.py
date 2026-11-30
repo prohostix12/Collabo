@@ -15,7 +15,7 @@ from .views import (
     list_sessions, revoke_session, revoke_other_sessions,
     # Seller profile & admin views
     SellerProfileView, PendingSellersListView, AllSellersListView, approve_seller, reject_seller,
-    suspend_seller, reactivate_seller,
+    suspend_seller, reactivate_seller, set_seller_commission,
     seller_audit_log, admin_convert_to_influencer, StorefrontView, AdminSellerStoreView,
 )
 
@@ -51,6 +51,7 @@ urlpatterns = [
     path('admin/reject-seller/<int:user_id>/', reject_seller, name='reject-seller'),
     path('admin/suspend-seller/<int:user_id>/', suspend_seller, name='suspend-seller'),
     path('admin/reactivate-seller/<int:user_id>/', reactivate_seller, name='reactivate-seller'),
+    path('admin/seller-commission/<int:user_id>/', set_seller_commission, name='set-seller-commission'),
     path('admin/seller-audit/<int:user_id>/', seller_audit_log, name='seller-audit-log'),
     path('admin/seller-store/<int:user_id>/', AdminSellerStoreView.as_view(), name='admin-seller-store'),
     path('admin/all-influencers/', AllInfluencersListView.as_view(), name='all-influencers'),

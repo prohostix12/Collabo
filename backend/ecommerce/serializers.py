@@ -360,6 +360,100 @@ class SellerPayoutSerializer(serializers.ModelSerializer):
                             'requested_at', 'processed_at']
 
 
+class AdminSellerPayoutSerializer(SellerPayoutSerializer):
+    seller_email = serializers.ReadOnlyField(source='seller.email')
+    seller_details = serializers.SerializerMethodField()
+    eligibility = serializers.SerializerMethodField()
+
+    class Meta(SellerPayoutSerializer.Meta):
+        fields = SellerPayoutSerializer.Meta.fields + ['seller_email', 'seller_details', 'eligibility']
+
+    def get_seller_details(self, obj):
+        profile = getattr(obj.seller, 'seller_profile', None)
+        if not profile:
+            return None
+        return {
+            'store_name': profile.store_name,
+            'verification_status': profile.verification_status,
+            'tax_id': profile.tax_id,
+            'bank_name': profile.bank_name,
+            'bank_account_number': profile.bank_account_number,
+            'bank_ifsc': profile.bank_ifsc,
+        }
+
+    def get_eligibility(self, obj):
+        from decimal import Decimal
+        from django.db.models import Sum, F
+        from .models import OrderItem, StoreSettings, SellerPayout
+
+        seller = obj.seller
+        delivered_items = OrderItem.objects.filter(
+            product__seller=seller,
+            order__status='delivered',
+            order__payment_status='completed',
+        )
+        delivered_orders_count = delivered_items.values('order_id').distinct().count()
+        total_revenue = delivered_items.aggregate(
+            total=Sum(F('price') * F('quantity'))
+        )['total'] or Decimal('0')
+
+        commission_rate = 10
+        try:
+            ss = StoreSettings.objects.first()
+            if ss and ss.settings_data:
+                commission_rate = ss.settings_data.get('global_commission_rate', 10)
+        except Exception:
+            pass
+        profile = getattr(seller, 'seller_profile', None)
+        is_custom_commission = bool(profile and profile.commission_rate is not None)
+        if is_custom_commission:
+            commission_rate = float(profile.commission_rate)
+
+        platform_fee = (total_revenue * Decimal(str(commission_rate))) / Decimal('100')
+        net_earnings = total_revenue - platform_fee
+
+        completed_payouts = SellerPayout.objects.filter(
+            seller=seller, status='completed'
+        ).exclude(id=obj.id).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        other_pending_payouts = SellerPayout.objects.filter(
+            seller=seller, status__in=['pending', 'processing']
+        ).exclude(id=obj.id).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+        eligible_balance = max(net_earnings - completed_payouts - other_pending_payouts, Decimal('0'))
+        remaining_after = eligible_balance - obj.amount
+
+        profile = getattr(seller, 'seller_profile', None)
+        kyc_approved = bool(profile and profile.verification_status == 'approved')
+        has_bank = bool(profile and profile.bank_account_number and profile.bank_ifsc)
+        balance_ok = obj.amount <= eligible_balance and obj.amount >= Decimal('100')
+
+        issues = []
+        if not balance_ok:
+            issues.append('Requested amount exceeds eligible balance')
+        if not kyc_approved:
+            issues.append(f"Seller KYC is {profile.verification_status if profile else 'missing'}")
+        if not has_bank:
+            issues.append('Bank account / IFSC missing')
+
+        return {
+            'delivered_orders_count': delivered_orders_count,
+            'total_revenue': str(total_revenue),
+            'commission_rate': commission_rate,
+            'platform_fee': str(platform_fee),
+            'net_earnings': str(net_earnings),
+            'completed_payouts': str(completed_payouts),
+            'other_pending_payouts': str(other_pending_payouts),
+            'eligible_balance': str(eligible_balance),
+            'remaining_after': str(max(remaining_after, Decimal('0'))),
+            'is_eligible': balance_ok and kyc_approved and has_bank,
+            'balance_ok': balance_ok,
+            'kyc_approved': kyc_approved,
+            'has_bank': has_bank,
+            'issues': issues,
+        }
+
+
 class NewsletterSubscriberSerializer(serializers.ModelSerializer):
     class Meta:
         model = NewsletterSubscriber
