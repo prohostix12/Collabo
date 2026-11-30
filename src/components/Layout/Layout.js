@@ -15,13 +15,13 @@ const Layout = ({ children }) => {
     <div className="min-h-screen saas-background connection-lines flex flex-col">
       <nav className="glass-card sticky top-0 z-50 border-b border-dark-100/10">
         <div className={`w-full ${isSeller ? 'pl-4 lg:pl-0 pr-4 sm:pr-6 lg:pr-12 xl:pr-16' : 'px-4 sm:px-6 lg:px-12 xl:px-16'}`}>
-          <div className="flex justify-between h-14">
+          <div className={`flex justify-between ${isSeller ? 'h-12' : 'h-14'}`}>
             <div className={`flex items-center ${isSeller ? 'lg:w-[192px] lg:justify-center' : ''}`}>
               <Link to="/" className="flex items-center group hover:opacity-90 transition-opacity">
                 <img
                   src="/collabo-logo.png"
                   alt="Collabo"
-                  className={`h-10 object-contain scale-[2.0] transform ${isSeller ? 'lg:origin-center origin-left' : 'origin-left'}`}
+                  className={`h-10 object-contain transform ${isSeller ? 'scale-[1.6] lg:origin-center origin-left' : 'scale-[2.0] origin-left'}`}
                 />
               </Link>
             </div>
