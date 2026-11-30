@@ -264,6 +264,13 @@ class SellerProfile(models.Model):
     
     verification_status = models.CharField(max_length=20, choices=VERIFICATION_STATUS, default='pending')
     rejection_reason = models.TextField(blank=True, null=True)
+    commission_rate = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Optional custom platform commission (%) for this seller. Leave blank to use the global default.",
+    )
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

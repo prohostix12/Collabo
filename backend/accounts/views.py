@@ -1399,6 +1399,44 @@ def suspend_seller(request, user_id):
 
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
+def set_seller_commission(request, user_id):
+    """Admin-only: set or clear an individual platform commission rate (%) for a seller."""
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        profile = SellerProfile.objects.select_related('user').get(user_id=user_id)
+    except SellerProfile.DoesNotExist:
+        return Response({'error': 'Seller profile not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    raw_rate = request.data.get('commission_rate', None)
+    if raw_rate is None or str(raw_rate).strip() == '':
+        profile.commission_rate = None
+        profile.save(update_fields=['commission_rate'])
+        return Response({
+            'message': 'Seller commission reset to global default',
+            'user_id': user_id,
+            'commission_rate': None,
+        })
+
+    try:
+        rate = Decimal(str(raw_rate))
+    except (InvalidOperation, ValueError, TypeError):
+        return Response({'error': 'Commission rate must be a valid number'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if rate < Decimal('0') or rate > Decimal('100'):
+        return Response({'error': 'Commission rate must be between 0 and 100'}, status=status.HTTP_400_BAD_REQUEST)
+
+    profile.commission_rate = rate
+    profile.save(update_fields=['commission_rate'])
+    return Response({
+        'message': f'Seller commission set to {rate}%',
+        'user_id': user_id,
+        'commission_rate': str(rate),
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
 def reactivate_seller(request, user_id):
     """Restore a suspended seller back to approved status."""
     from .models import ApprovalAuditLog

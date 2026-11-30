@@ -3656,6 +3656,12 @@ class SellerEarningsView(views.APIView):
                 commission_rate = ss.settings_data.get('global_commission_rate', 10)
         except Exception:
             pass
+        try:
+            profile = getattr(user, 'seller_profile', None)
+            if profile and profile.commission_rate is not None:
+                commission_rate = float(profile.commission_rate)
+        except Exception:
+            pass
 
         platform_fee = total_revenue * Decimal(str(commission_rate)) / Decimal('100')
         net_earnings = total_revenue - platform_fee
@@ -3713,6 +3719,12 @@ def seller_withdraw(request):
             commission_rate = ss.settings_data.get('global_commission_rate', 10)
     except Exception:
         pass
+    try:
+        profile = getattr(user, 'seller_profile', None)
+        if profile and profile.commission_rate is not None:
+            commission_rate = float(profile.commission_rate)
+    except Exception:
+        pass
 
     net = total_revenue - (total_revenue * Decimal(str(commission_rate)) / Decimal('100'))
     used = SellerPayout.objects.filter(
@@ -3744,12 +3756,12 @@ class AdminPayoutListView(generics.ListAPIView):
     permission_classes = [permissions.IsAdminUser]
 
     def get_serializer_class(self):
-        from .serializers import SellerPayoutSerializer
-        return SellerPayoutSerializer
+        from .serializers import AdminSellerPayoutSerializer
+        return AdminSellerPayoutSerializer
 
     def get_queryset(self):
         from .models import SellerPayout
-        qs = SellerPayout.objects.select_related('seller').all()
+        qs = SellerPayout.objects.select_related('seller', 'seller__seller_profile').all()
         s = self.request.query_params.get('status')
         if s:
             qs = qs.filter(status=s)
@@ -3760,7 +3772,7 @@ class AdminPayoutListView(generics.ListAPIView):
 @permission_classes([IsAuthenticated])
 def admin_process_payout(request, payout_id):
     from .models import SellerPayout
-    from .serializers import SellerPayoutSerializer
+    from .serializers import AdminSellerPayoutSerializer
 
     if not (request.user.is_staff or request.user.user_type == 'admin'):
         return Response({'error': 'Admin only'}, status=status.HTTP_403_FORBIDDEN)
@@ -3782,7 +3794,7 @@ def admin_process_payout(request, payout_id):
     else:
         return Response({'error': 'Action must be "complete" or "reject"'}, status=status.HTTP_400_BAD_REQUEST)
 
-    return Response(SellerPayoutSerializer(payout).data)
+    return Response(AdminSellerPayoutSerializer(payout).data)
 
 
 class NewsletterBroadcastView(views.APIView):
