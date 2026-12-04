@@ -56,6 +56,7 @@ class User(AbstractUser):
     terms_accepted = models.BooleanField(default=False, help_text="Agreed to Terms & Conditions and Privacy Policy at signup")
     terms_accepted_at = models.DateTimeField(null=True, blank=True)
     marketing_consent = models.BooleanField(default=False, help_text="Opted in to promotional emails/SMS")
+    date_of_birth = models.DateField(null=True, blank=True, help_text="Optional; only used to group ad clicks into age buckets for reporting")
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

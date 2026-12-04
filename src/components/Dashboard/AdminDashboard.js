@@ -20,6 +20,7 @@ import PlatformSettings from './PlatformSettings';
 import EcommerceMarketplace from '../Ecommerce/EcommerceMarketplace';
 import StoreContentEditor from './StoreContentEditor';
 import BrandOutreach from './BrandOutreach';
+import AdminAds from '../Ads/AdminAds';
 import StoreBuilder from './StoreBuilder';
 import AdminVariantManagement from './AdminVariantManagement';
 import AdminVariantHistory from './AdminVariantHistory';
@@ -136,6 +137,7 @@ const AdminDashboard = () => {
     { id: 'store', label: 'Store Content', icon: ShoppingBag, perms: ['store_content.view', 'store_content.edit', 'store_content.manage'] },
     { id: 'support', label: 'Support Tickets', icon: AlertCircle, perms: ['support.view', 'support.edit', 'support.manage'] },
     { id: 'outreach', label: 'Brand Outreach', icon: Mail, perms: ['marketing.view', 'marketing.manage'] },
+    { id: 'ads', label: 'Seller Ads', icon: Activity, perms: ['marketing.view', 'marketing.manage', 'marketing.approve'] },
     { id: 'payments', label: 'Payment Management', icon: DollarSign, perms: ['finance.view', 'payouts.view', 'finance.manage'] },
     { id: 'rbac', label: 'RBAC & Access', icon: Shield, perms: ['roles.view', 'roles.manage', 'users.manage', 'audit_logs.view', 'payouts.approve'] },
     { id: 'settings', label: 'Platform Settings', icon: Settings, perms: ['settings.view', 'settings.edit', 'settings.manage', 'finance.manage'] },
@@ -736,6 +738,14 @@ const AdminDashboard = () => {
 
         {activeTab === 'support' && (
           <AdminSupportTickets />
+        )}
+
+        {activeTab === 'ads' && (
+          <>
+            {rbacInfo.loaded && hasAnyPerm(['marketing.view', 'marketing.manage', 'marketing.approve'])
+              ? <AdminAds />
+              : <div className="p-4 text-center text-gray-500">Access denied. Required permission missing.</div>}
+          </>
         )}
 
         {activeTab === 'outreach' && (

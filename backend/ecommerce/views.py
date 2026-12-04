@@ -3097,6 +3097,11 @@ def razorpay_webhook(request):
         rzp_order_id = payment.get('order_id')
         rzp_payment_id = payment.get('id')
 
+        # Seller ad-credit purchases share this webhook; they are not shop orders.
+        from ads.services import handle_payment_webhook
+        if handle_payment_webhook(event, rzp_order_id, rzp_payment_id, payment.get('amount')):
+            return Response({'status': 'ok'})
+
         order = None
         if rzp_payment_id:
             order = Order.objects.filter(razorpay_payment_id=rzp_payment_id).first()

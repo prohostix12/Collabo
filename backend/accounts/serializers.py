@@ -34,11 +34,24 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     # Declared explicitly too, so we control the uniqueness error message
     # instead of DRF's default "user with this email already exists."
     email = serializers.EmailField()
+    date_of_birth = serializers.DateField(required=False, allow_null=True)
 
     class Meta:
         model = User
         fields = ('email', 'username', 'password', 'password_confirm', 'user_type', 'phone',
-                  'referred_by_code', 'agreed_to_terms', 'marketing_consent')
+                  'referred_by_code', 'agreed_to_terms', 'marketing_consent', 'date_of_birth')
+
+    def validate_date_of_birth(self, value):
+        if value is None:
+            return None
+        from django.utils import timezone
+        today = timezone.localdate()
+        age = today.year - value.year - ((today.month, today.day) < (value.month, value.day))
+        if value > today or age < 13:
+            raise serializers.ValidationError("You must be at least 13 years old to register.")
+        if age > 110:
+            raise serializers.ValidationError("Please enter a valid date of birth.")
+        return value
 
     def validate_email(self, value):
         value = value.strip().lower()

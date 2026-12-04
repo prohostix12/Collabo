@@ -36,8 +36,9 @@ urlpatterns = [
     path('api/ecommerce/', include('ecommerce.urls')),
     path('api/pricing/', include('pricing.urls')),
     path('api/outreach/', include('outreach.urls')),
+    path('api/ads/', include('ads.urls')),
 ]
 
 # Serve Media and Static files for local and production-at-scale (Render deployment fix)
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
-urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
+urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

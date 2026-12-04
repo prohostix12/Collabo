@@ -17,6 +17,15 @@ app.autodiscover_tasks()
 
 # Celery Beat schedule for periodic tasks
 app.conf.beat_schedule = {
+    # ── Seller ads ──────────────────────────────────────────────────────────
+    'expire-ad-credits': {
+        'task': 'ads.tasks.expire_ad_credits',
+        'schedule': crontab(minute=5),            # hourly
+    },
+    'ad-low-balance-alerts': {
+        'task': 'ads.tasks.send_low_balance_alerts',
+        'schedule': crontab(minute=20, hour='*/3'),
+    },
     'periodic-follower-sync': {
         'task': 'social_media.tasks.periodic_follower_sync',
         'schedule': crontab(minute='*/15'),  # Every 15 minutes
