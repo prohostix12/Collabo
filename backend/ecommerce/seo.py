@@ -3,7 +3,7 @@ from xml.sax.saxutils import escape
 from django.conf import settings
 from django.http import HttpResponse
 from django.views.decorators.cache import cache_page
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_safe
 
 from accounts.models import SellerProfile
 from .models import Product
@@ -32,7 +32,7 @@ def _url(base, path, lastmod=None, changefreq='weekly', priority='0.5'):
     return '  <url>' + ''.join(parts) + '</url>'
 
 
-@require_GET
+@require_safe
 @cache_page(60 * 60)
 def sitemap_xml(request):
     base = settings.FRONTEND_URL.rstrip('/')

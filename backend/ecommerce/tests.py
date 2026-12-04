@@ -533,3 +533,8 @@ class SitemapTests(TestCase):
         root = ET.fromstring(self.client.get('/sitemap.xml').content)
         self.assertTrue(root.tag.endswith('urlset'))
         self.assertGreater(len(list(root)), 10)
+
+    def test_sitemap_allows_head_requests(self):
+        r = self.client.head('/sitemap.xml')
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('application/xml', r['Content-Type'])
