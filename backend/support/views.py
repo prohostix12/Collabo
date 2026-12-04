@@ -1,7 +1,8 @@
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.permissions import IsAuthenticated
+from accounts.rbac import require_rbac_permission, user_has_any_permission
 from django.utils import timezone
 from django.db.models import Q, Count, Avg, F, ExpressionWrapper, fields
 from .models import SupportTicket
@@ -27,8 +28,8 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         
-        # Admin can see all tickets
-        if user.is_staff or user.is_superuser:
+        # Authorized support admins can see all tickets
+        if user_has_any_permission(user, ('support.view', 'support.manage')):
             queryset = SupportTicket.objects.all()
         else:
             # Regular users can only see their own tickets
@@ -75,7 +76,11 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED
         )
     
-    @action(detail=True, methods=['post'], permission_classes=[IsAdminUser])
+    @action(
+        detail=True,
+        methods=['post'],
+        permission_classes=[require_rbac_permission('support.edit', 'support.manage', require_all=False)],
+    )
     def reply(self, request, pk=None):
         """Admin endpoint to reply to a ticket"""
         ticket = self.get_object()
@@ -106,7 +111,11 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
         
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
-    @action(detail=True, methods=['patch'], permission_classes=[IsAdminUser])
+    @action(
+        detail=True,
+        methods=['patch'],
+        permission_classes=[require_rbac_permission('support.edit', 'support.manage', require_all=False)],
+    )
     def update_status(self, request, pk=None):
         """Admin endpoint to update ticket status"""
         ticket = self.get_object()
@@ -140,7 +149,11 @@ class SupportTicketViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(tickets, many=True)
         return Response(serializer.data)
     
-    @action(detail=False, methods=['get'], permission_classes=[IsAdminUser])
+    @action(
+        detail=False,
+        methods=['get'],
+        permission_classes=[require_rbac_permission('support.view', 'analytics.view', 'support.manage', require_all=False)],
+    )
     def statistics(self, request):
         """Get support ticket statistics for admin dashboard"""
         tickets = SupportTicket.objects.all()

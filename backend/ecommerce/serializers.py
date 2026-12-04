@@ -31,10 +31,36 @@ class VariantImageSerializer(serializers.ModelSerializer):
 
 class VariantChangeLogSerializer(serializers.ModelSerializer):
     actor_username = serializers.ReadOnlyField(source='actor.username')
-    variant_sku = serializers.ReadOnlyField(source='variant.sku')
-    product_name = serializers.ReadOnlyField(source='variant.product.name')
-    product_id = serializers.ReadOnlyField(source='variant.product.id')
-    seller_username = serializers.ReadOnlyField(source='variant.seller.username')
+    variant_sku = serializers.SerializerMethodField()
+    product_name = serializers.SerializerMethodField()
+    product_id = serializers.SerializerMethodField()
+    seller_username = serializers.SerializerMethodField()
+
+    def get_variant_sku(self, obj):
+        if obj.variant_id and obj.variant:
+            return obj.variant.sku
+        if obj.product_id:
+            return 'Base Product'
+        return None
+
+    def get_product_name(self, obj):
+        if obj.variant_id and obj.variant and obj.variant.product_id:
+            return obj.variant.product.name
+        if obj.product_id and obj.product:
+            return obj.product.name
+        return None
+
+    def get_product_id(self, obj):
+        if obj.variant_id and obj.variant and obj.variant.product_id:
+            return obj.variant.product_id
+        return obj.product_id
+
+    def get_seller_username(self, obj):
+        if obj.variant_id and obj.variant and obj.variant.seller_id:
+            return obj.variant.seller.username
+        if obj.product_id and obj.product and obj.product.seller_id:
+            return obj.product.seller.username
+        return None
 
     def get_actor_role(self, obj):
         if obj.actor and (obj.actor.is_staff or obj.actor.user_type == 'admin'):
@@ -231,7 +257,8 @@ class OrderSerializer(serializers.ModelSerializer):
         model = Order
         fields = [
             'id', 'order_id', 'user', 'user_username', 'address', 'address_details',
-            'total_amount', 'discount_amount', 'delivery_charge', 'final_amount',
+            'total_amount', 'discount_amount', 'delivery_charge', 'cod_fee',
+            'online_paid_amount', 'cod_remaining_amount', 'final_amount',
             'payment_method', 'payment_status', 'status', 'items',
             'referral_code', 'referral_map', 'created_at', 'updated_at',
             'cancel_reason', 'cancel_comment', 'cancel_attachments', 'cancelled_at',
@@ -241,6 +268,7 @@ class OrderSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'user', 'order_id', 'total_amount', 'discount_amount', 'delivery_charge',
+            'cod_fee', 'online_paid_amount', 'cod_remaining_amount',
             'final_amount', 'payment_status', 'cancelled_at', 'return_requested_at',
             'shipped_at'
         ]

@@ -254,6 +254,7 @@ class VariantChangeLog(models.Model):
     # SET_NULL (not CASCADE) so a "deleted" log entry survives the variant it
     # describes actually being deleted — product/sku are duplicated into `changes`
     # at write time so the log stays readable once variant is null.
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name='change_logs')
     variant = models.ForeignKey(ProductVariant, on_delete=models.SET_NULL, null=True, blank=True, related_name='change_logs')
     actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='variant_changes')
     action = models.CharField(max_length=20, choices=(
@@ -363,6 +364,7 @@ class Order(models.Model):
     
     PAYMENT_STATUS_CHOICES = (
         ('pending', 'Pending'),
+        ('partial', 'Partially Paid'),
         ('completed', 'Completed'),
         ('failed', 'Failed'),
     )
@@ -372,6 +374,24 @@ class Order(models.Model):
     total_amount = models.DecimalField(max_digits=12, decimal_places=2)
     discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
     delivery_charge = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    cod_fee = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=0.00,
+        help_text="Extra Cash on Delivery fee (INR 50 for full COD; 0 when ₹100 advance is paid online)",
+    )
+    online_paid_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=0.00,
+        help_text="Amount paid online upfront via Razorpay (e.g., INR 100 for Partial COD)",
+    )
+    cod_remaining_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=0.00,
+        help_text="Remaining balance payable in cash on delivery",
+    )
     final_amount = models.DecimalField(max_digits=12, decimal_places=2)
     payment_method = models.CharField(max_length=50, default='upi')
     payment_status = models.CharField(max_length=20, choices=PAYMENT_STATUS_CHOICES, default='pending')
@@ -816,6 +836,14 @@ class StoreSettings(models.Model):
     shipping_charge = models.PositiveIntegerField(default=99, help_text="Flat shipping fee in INR charged per order")
     free_shipping_threshold = models.PositiveIntegerField(default=500, help_text="Order subtotal (INR) above which shipping is free")
     serviceable_pincodes = models.JSONField(default=list, blank=True, help_text="List of deliverable PIN codes. Empty = deliver everywhere.")
+
+    # Platform Commission (DB-backed for transactional atomicity & multi-instance consistency)
+    global_commission_rate = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Global platform commission rate (%). Stored in DB so maker-checker approvals are atomic.",
+    )
 
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -24,6 +24,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from accounts.rbac import (
+    get_client_ip,
+    log_sensitive_admin_action,
+    require_rbac_permission,
+    user_has_any_permission,
+)
 from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog
 from .serializers import (
     ProductSerializer, CartSerializer, CartItemSerializer,
@@ -56,27 +62,53 @@ DEFAULT_BRANDS = [
 
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'platform_settings.json')
 
-def get_platform_settings():
+def _read_legacy_settings_file():
     if os.path.exists(SETTINGS_FILE):
         try:
             with open(SETTINGS_FILE, 'r') as f:
-                return json.load(f)
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
         except Exception:
             pass
-    return {'global_commission_rate': 10}
+    return {}
+
+def get_platform_settings():
+    """Return platform settings with DB-backed ``global_commission_rate`` taking precedence
+    over the legacy JSON file while preserving any unrelated JSON keys."""
+    from django.db.utils import OperationalError, ProgrammingError
+    data = _read_legacy_settings_file()
+    if 'global_commission_rate' not in data:
+        data['global_commission_rate'] = 10
+    try:
+        db_rate = StoreSettings.objects.filter(pk=1).values_list('global_commission_rate', flat=True).first()
+        if db_rate is not None:
+            data['global_commission_rate'] = db_rate
+    except (OperationalError, ProgrammingError):
+        pass
+    return data
 
 def save_platform_settings(settings_dict):
-    try:
-        with open(SETTINGS_FILE, 'w') as f:
-            json.dump(settings_dict, f)
-    except Exception:
-        pass
+    """Persist ``global_commission_rate`` atomically in PostgreSQL (``StoreSettings``)
+    and mirror to the legacy JSON file only after transaction commit without overwriting
+    unrelated JSON keys."""
+    merged = _read_legacy_settings_file()
+    merged.update(settings_dict or {})
 
-class IsAdminOrReadOnly(permissions.BasePermission):
-    def has_permission(self, request, view):
-        if request.method in permissions.SAFE_METHODS:
-            return True
-        return request.user and request.user.is_authenticated and (request.user.is_staff or request.user.user_type == 'admin')
+    if 'global_commission_rate' in merged and merged['global_commission_rate'] is not None:
+        rate = int(merged['global_commission_rate'])
+        obj, _ = StoreSettings.objects.get_or_create(pk=1)
+        obj.global_commission_rate = rate
+        obj.save(update_fields=['global_commission_rate'])
+
+    def _mirror_json():
+        try:
+            with open(SETTINGS_FILE, 'w') as f:
+                json.dump(merged, f)
+        except Exception:
+            pass
+
+    transaction.on_commit(_mirror_json)
 
 class VendorViewSet(viewsets.ModelViewSet):
     queryset = Vendor.objects.all()
@@ -85,7 +117,11 @@ class VendorViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [permissions.AllowAny()]
-        return [permissions.IsAdminUser()]
+        if self.action == 'create':
+            return [require_rbac_permission('products.create', 'products.manage', 'sellers.create', 'sellers.manage', require_all=False)()]
+        if self.action in ['update', 'partial_update']:
+            return [require_rbac_permission('products.edit', 'products.manage', 'sellers.edit', 'sellers.manage', require_all=False)()]
+        return [require_rbac_permission('products.delete', 'products.manage', 'sellers.delete', 'sellers.manage', require_all=False)()]
 
 class CategoryViewSet(viewsets.ModelViewSet):
     queryset = Category.objects.all()
@@ -94,12 +130,21 @@ class CategoryViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), IsAdminOrReadOnly()]
+        if self.action == 'create':
+            return [require_rbac_permission('products.create', 'products.manage', require_all=False)()]
+        if self.action in ['update', 'partial_update', 'reorder']:
+            return [require_rbac_permission('products.edit', 'products.manage', require_all=False)()]
+        return [require_rbac_permission('products.delete', 'products.manage', require_all=False)()]
 
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
 
-    @action(detail=False, methods=['post'], url_path='reorder', permission_classes=[permissions.IsAuthenticated, IsAdminOrReadOnly])
+    @action(
+        detail=False,
+        methods=['post'],
+        url_path='reorder',
+        permission_classes=[require_rbac_permission('products.edit', 'products.manage', require_all=False)],
+    )
     def reorder(self, request):
         """Admin-only: accepts {'ids': [cat_id, ...]} in the desired display order and
         assigns each category's `order` field to its index in that list."""
@@ -121,10 +166,30 @@ class BrandViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), IsAdminOrReadOnly()]
+        if self.action == 'create':
+            return [require_rbac_permission('products.create', 'products.manage', require_all=False)()]
+        if self.action in ['update', 'partial_update']:
+            return [require_rbac_permission('products.edit', 'products.manage', require_all=False)()]
+        return [require_rbac_permission('products.delete', 'products.manage', require_all=False)()]
 
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
+
+def _has_catalog_write_perm(user, method: str) -> bool:
+    if method == 'POST':
+        return user_has_any_permission(
+            user, ('products.create', 'products.edit', 'products.manage', 'inventory.create', 'inventory.edit', 'inventory.manage')
+        )
+    if method in ('PUT', 'PATCH'):
+        return user_has_any_permission(
+            user, ('products.edit', 'products.manage', 'inventory.edit', 'inventory.manage')
+        )
+    if method == 'DELETE':
+        return user_has_any_permission(user, ('products.delete', 'products.manage'))
+    return user_has_any_permission(
+        user, ('products.view', 'products.manage', 'inventory.view', 'inventory.manage')
+    )
+
 
 class IsSellerOrReadOnly(permissions.BasePermission):
     def has_permission(self, request, view):
@@ -133,7 +198,7 @@ class IsSellerOrReadOnly(permissions.BasePermission):
         user = request.user
         if not user or not user.is_authenticated:
             return False
-        if user.is_staff or user.user_type == 'admin':
+        if _has_catalog_write_perm(user, request.method):
             return True
         if user.user_type == 'seller':
             profile = getattr(user, 'seller_profile', None)
@@ -143,7 +208,7 @@ class IsSellerOrReadOnly(permissions.BasePermission):
     def has_object_permission(self, request, view, obj):
         if request.method in permissions.SAFE_METHODS:
             return True
-        return obj.seller == request.user or request.user.is_staff or request.user.user_type == 'admin'
+        return obj.seller == request.user or _has_catalog_write_perm(request.user, request.method)
 
 class ProductViewSet(viewsets.ModelViewSet):
     queryset = Product.objects.select_related('seller', 'seller__seller_profile', 'vendor').all()
@@ -156,7 +221,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         if self.action in ['list', 'retrieve']:
             return [permissions.AllowAny()]
         if self.action in ['approve', 'reject']:
-            return [permissions.IsAuthenticated(), permissions.IsAdminUser()]
+            return [require_rbac_permission('products.approve', 'products.manage', require_all=False)()]
         return [permissions.IsAuthenticated(), IsSellerOrReadOnly()]
 
     def get_queryset(self):
@@ -206,7 +271,9 @@ class ProductViewSet(viewsets.ModelViewSet):
         # storefront viewed by someone who isn't them — only ever sees
         # products an admin has approved.
         user = self.request.user if self.request.user.is_authenticated else None
-        is_admin = bool(user and (user.is_staff or user.user_type == 'admin'))
+        is_admin = bool(
+            user and user_has_any_permission(user, ('products.view', 'products.manage', 'inventory.view', 'inventory.manage'))
+        )
         is_own_listings = bool(user and seller_id and str(user.id) == str(seller_id))
 
         if is_admin:
@@ -254,27 +321,91 @@ class ProductViewSet(viewsets.ModelViewSet):
             )
         return super().destroy(request, *args, **kwargs)
 
+    _PRODUCT_TRACKED_FIELDS = [
+        'name', 'category', 'brand', 'price', 'discount_price', 'stock',
+        'is_active', 'status', 'delivery', 'product_shipping_charge',
+    ]
+
     def perform_create(self, serializer):
         user = self.request.user
-        is_admin = user.is_staff or user.user_type == 'admin'
+        is_admin = user_has_any_permission(user, ('products.create', 'products.approve', 'products.manage'))
         # Admin-added products go live immediately; a seller's own listings
         # need admin approval before they're visible to buyers.
-        serializer.save(seller=user, status='approved' if is_admin else 'pending')
+        product = serializer.save(seller=user, status='approved' if is_admin else 'pending')
+        VariantChangeLog.objects.create(
+            product=product,
+            variant=None,
+            actor=user,
+            action='created',
+            changes={
+                'name': {'old': None, 'new': product.name},
+                'price': {'old': None, 'new': str(product.price)},
+                'discount_price': {'old': None, 'new': str(product.discount_price)},
+                'stock': {'old': None, 'new': str(product.stock)},
+            },
+        )
+
+    def perform_update(self, serializer):
+        instance = serializer.instance
+        old_values = {f: getattr(instance, f) for f in self._PRODUCT_TRACKED_FIELDS}
+        product = serializer.save()
+        changes = {}
+        for f in self._PRODUCT_TRACKED_FIELDS:
+            old_val, new_val = old_values[f], getattr(product, f)
+            if str(old_val) != str(new_val):
+                changes[f] = {'old': str(old_val), 'new': str(new_val)}
+        if changes:
+            VariantChangeLog.objects.create(
+                product=product,
+                variant=None,
+                actor=self.request.user,
+                action='updated',
+                changes=changes,
+            )
+
+    def perform_destroy(self, instance):
+        VariantChangeLog.objects.create(
+            product=None,
+            variant=None,
+            actor=self.request.user,
+            action='deleted',
+            changes={
+                'product': {'old': f'{instance.name} (#{instance.id})', 'new': None},
+                'price': {'old': str(instance.price), 'new': None},
+                'stock': {'old': str(instance.stock), 'new': None},
+            },
+        )
+        instance.delete()
 
     @action(detail=True, methods=['post'], url_path='approve')
     def approve(self, request, pk=None):
         product = self.get_object()
+        old_status = product.status
         product.status = 'approved'
         product.rejection_reason = ''
         product.save(update_fields=['status', 'rejection_reason'])
+        log_sensitive_admin_action(
+            actor=request.user,
+            target_label=f'Approved product #{product.id} ({product.name})',
+            changes={'status': {'old': old_status, 'new': 'approved'}},
+            ip_address=get_client_ip(request),
+        )
         return Response(ProductSerializer(product, context={'request': request}).data)
 
     @action(detail=True, methods=['post'], url_path='reject')
     def reject(self, request, pk=None):
         product = self.get_object()
+        old_status = product.status
         product.status = 'rejected'
         product.rejection_reason = request.data.get('reason', '')
         product.save(update_fields=['status', 'rejection_reason'])
+        log_sensitive_admin_action(
+            actor=request.user,
+            target_label=f'Rejected product #{product.id} ({product.name})',
+            changes={'status': {'old': old_status, 'new': 'rejected'}},
+            reason=product.rejection_reason,
+            ip_address=get_client_ip(request),
+        )
         return Response(ProductSerializer(product, context={'request': request}).data)
 
     @action(detail=True, methods=['post'], url_path='adjust-stock')
@@ -291,6 +422,7 @@ class ProductViewSet(viewsets.ModelViewSet):
                 {'error': f'Not enough stock to remove. Current stock is {product.stock}.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        old_stock = product.stock
         product.stock = new_stock
         product.save(update_fields=['stock'])
         InventoryMovement.objects.create(
@@ -298,6 +430,14 @@ class ProductViewSet(viewsets.ModelViewSet):
             reason='manual_adjustment', actor=request.user,
             note=request.data.get('note', ''),
         )
+        if old_stock != new_stock:
+            VariantChangeLog.objects.create(
+                product=product,
+                variant=None,
+                actor=request.user,
+                action='updated',
+                changes={'stock': {'old': str(old_stock), 'new': str(new_stock)}},
+            )
         return Response(ProductSerializer(product, context={'request': request}).data)
 
     @action(detail=True, methods=['post'], url_path='toggle-active')
@@ -307,10 +447,18 @@ class ProductViewSet(viewsets.ModelViewSet):
         order history."""
         product = self.get_object()
         user = request.user
-        if not (user.is_staff or user.user_type == 'admin') and product.seller_id != user.id:
+        if not user_has_any_permission(user, ('products.edit', 'products.manage')) and product.seller_id != user.id:
             raise PermissionDenied("You can only activate/deactivate your own products.")
+        old_active = product.is_active
         product.is_active = not product.is_active
         product.save(update_fields=['is_active'])
+        VariantChangeLog.objects.create(
+            product=product,
+            variant=None,
+            actor=user,
+            action='updated',
+            changes={'is_active': {'old': str(old_active), 'new': str(product.is_active)}},
+        )
         return Response(ProductSerializer(product, context={'request': request}).data)
 
     @action(detail=False, methods=['post'], url_path='bulk-update')
@@ -319,7 +467,9 @@ class ProductViewSet(viewsets.ModelViewSet):
         owns (or any, for admins). Body: {"updates": [{"id": 1, "price": "499",
         "stock": 20, "is_active": true}, ...]}"""
         user = request.user
-        is_admin = bool(user.is_staff or user.user_type == 'admin')
+        is_admin = user_has_any_permission(
+            user, ('products.edit', 'products.manage', 'inventory.edit', 'inventory.manage')
+        )
         updates = request.data.get('updates', [])
         if not isinstance(updates, list) or not updates:
             return Response({'error': '"updates" must be a non-empty list'}, status=status.HTTP_400_BAD_REQUEST)
@@ -385,14 +535,16 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
 
     def get_serializer_class(self):
         user = self.request.user if self.request.user.is_authenticated else None
-        if user and (user.is_staff or user.user_type == 'admin'):
+        if user and user_has_any_permission(user, ('products.view', 'products.manage', 'inventory.view', 'inventory.manage')):
             return AdminProductVariantSerializer
         return ProductVariantSerializer
 
     def get_queryset(self):
         queryset = ProductVariant.objects.select_related('product', 'seller', 'seller__seller_profile').all()
         user = self.request.user if self.request.user.is_authenticated else None
-        is_admin = bool(user and (user.is_staff or user.user_type == 'admin'))
+        is_admin = bool(
+            user and user_has_any_permission(user, ('products.view', 'products.manage', 'inventory.view', 'inventory.manage'))
+        )
 
         product_id = self.request.query_params.get('product')
         if product_id:
@@ -453,7 +605,7 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         product = serializer.validated_data.get('product')
         user = self.request.user
-        if not (user.is_staff or user.user_type == 'admin') and product.seller_id != user.id:
+        if not user_has_any_permission(user, ('products.create', 'products.edit', 'products.manage', 'inventory.create', 'inventory.manage')) and product.seller_id != user.id:
             raise PermissionDenied("You can only add variants to your own products.")
         variant = serializer.save(seller=product.seller)
         VariantChangeLog.objects.create(
@@ -571,7 +723,9 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         """Bulk price/stock update for variants the caller owns (or any, for admins).
         Body: {"updates": [{"id": 1, "price": "499.00", "regular_price": "699.00", "stock": 20}, ...]}"""
         user = request.user
-        is_admin = bool(user.is_staff or user.user_type == 'admin')
+        is_admin = user_has_any_permission(
+            user, ('products.edit', 'products.manage', 'inventory.edit', 'inventory.manage')
+        )
         updates = request.data.get('updates', [])
         if not isinstance(updates, list) or not updates:
             return Response({'error': '"updates" must be a non-empty list'}, status=status.HTTP_400_BAD_REQUEST)
@@ -633,7 +787,7 @@ class InventoryMovementListView(generics.ListAPIView):
     def get_queryset(self):
         user = self.request.user
         qs = InventoryMovement.objects.select_related('product', 'variant', 'actor', 'order')
-        if not (user.is_staff or user.user_type == 'admin'):
+        if not user_has_any_permission(user, ('inventory.view', 'inventory.manage', 'products.view', 'audit_logs.view')):
             qs = qs.filter(product__seller=user)
         product_id = self.request.query_params.get('product')
         if product_id:
@@ -653,23 +807,22 @@ class VariantChangeLogListView(generics.ListAPIView):
 
     def get_queryset(self):
         user = self.request.user
-        qs = VariantChangeLog.objects.select_related('variant', 'variant__product', 'actor')
-        if not (user.is_staff or user.user_type == 'admin'):
-            # variant__seller=user covers create/update logs; deleted-variant logs
-            # have variant=null, so fall back to "this seller was the actor".
-            qs = qs.filter(Q(variant__seller=user) | Q(actor=user, variant__isnull=True))
+        qs = VariantChangeLog.objects.select_related('variant', 'variant__product', 'variant__seller', 'product', 'product__seller', 'actor')
+        if not user_has_any_permission(user, ('audit_logs.view', 'products.view', 'inventory.view', 'products.manage')):
+            # Covers variant edits, base product edits, and deleted-item logs.
+            qs = qs.filter(Q(variant__seller=user) | Q(product__seller=user) | Q(actor=user, variant__isnull=True, product__isnull=True))
         variant_id = self.request.query_params.get('variant')
         if variant_id:
             qs = qs.filter(variant_id=variant_id)
         product_id = self.request.query_params.get('product')
         if product_id:
-            qs = qs.filter(variant__product_id=product_id)
+            qs = qs.filter(Q(variant__product_id=product_id) | Q(product_id=product_id))
         sku = self.request.query_params.get('sku')
         if sku:
             qs = qs.filter(variant__sku__icontains=sku)
         seller_id = self.request.query_params.get('seller')
         if seller_id:
-            qs = qs.filter(variant__seller_id=seller_id)
+            qs = qs.filter(Q(variant__seller_id=seller_id) | Q(product__seller_id=seller_id))
         actor_id = self.request.query_params.get('actor')
         if actor_id:
             qs = qs.filter(actor_id=actor_id)
@@ -1002,6 +1155,42 @@ def create_order_for_user(user, data):
             discount += wallet_redeemed
             final_amount -= wallet_redeemed
 
+    # COD Handling Fee & Partial COD (Pay ₹100 online now to waive ₹50 COD fee)
+    COD_MIN_ORDER_AMOUNT = Decimal('100.00')
+    COD_EXTRA_FEE = Decimal('50.00')
+    PARTIAL_COD_ADVANCE = Decimal('100.00')
+    cod_fee = Decimal('0.00')
+    online_paid_amount = Decimal('0.00')
+    cod_remaining_amount = Decimal('0.00')
+
+    if payment_method == 'cod':
+        if Decimal(str(final_amount)) < COD_MIN_ORDER_AMOUNT:
+            raise OrderCreationError(
+                f'Cash on Delivery is available only for orders of ₹{int(COD_MIN_ORDER_AMOUNT)} or more.',
+                status.HTTP_400_BAD_REQUEST,
+            )
+        cod_fee = COD_EXTRA_FEE
+        final_amount = (Decimal(str(final_amount)) + cod_fee).quantize(Decimal('0.01'))
+        cod_remaining_amount = final_amount
+        order_payment_status = 'pending'
+    elif payment_method == 'partial_cod':
+        if Decimal(str(final_amount)) <= PARTIAL_COD_ADVANCE:
+            raise OrderCreationError(
+                f'Partial COD (₹{int(PARTIAL_COD_ADVANCE)} advance) is available only for orders above ₹{int(PARTIAL_COD_ADVANCE)}.',
+                status.HTTP_400_BAD_REQUEST,
+            )
+        # ₹50 COD fee is waived when customer pays ₹100 online upfront
+        cod_fee = Decimal('0.00')
+        final_amount = Decimal(str(final_amount)).quantize(Decimal('0.01'))
+        online_paid_amount = PARTIAL_COD_ADVANCE
+        cod_remaining_amount = (final_amount - PARTIAL_COD_ADVANCE).quantize(Decimal('0.01'))
+        order_payment_status = 'partial'
+    else:
+        final_amount = Decimal(str(final_amount)).quantize(Decimal('0.01'))
+        online_paid_amount = final_amount
+        cod_remaining_amount = Decimal('0.00')
+        order_payment_status = 'completed'
+
     # Calculate reward points earned from this purchase (spend 100rs = 1 point)
     earned_points = int(final_amount // 100)
     user.reward_points += earned_points
@@ -1030,9 +1219,12 @@ def create_order_for_user(user, data):
         total_amount=subtotal,
         discount_amount=discount,
         delivery_charge=delivery_charge,
+        cod_fee=cod_fee,
+        online_paid_amount=online_paid_amount,
+        cod_remaining_amount=cod_remaining_amount,
         final_amount=final_amount,
         payment_method=payment_method,
-        payment_status='pending' if payment_method == 'cod' else 'completed',
+        payment_status=order_payment_status,
         expected_delivery_date=expected_delivery_date,
         status='processing',
         order_id=order_id,
@@ -1225,8 +1417,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         if role == 'customer':
             return Order.objects.filter(user=user).order_by('-created_at')
 
-        # If admin role
-        if user.is_staff or user.user_type == 'admin':
+        # If authorized admin employee (orders/finance/support/analytics view)
+        if user_has_any_permission(user, ('orders.view', 'orders.manage', 'finance.view', 'support.view', 'analytics.view')):
             return Order.objects.all().order_by('-created_at')
 
         # If requesting as a seller, return orders that contain the seller's products
@@ -1238,6 +1430,11 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     @transaction.atomic
     def create(self, request):
+        if request.data.get('payment_method') == 'partial_cod':
+            return Response(
+                {'error': 'Partial COD requires completing the ₹100 online advance payment via Razorpay first.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             order = create_order_for_user(request.user, request.data)
         except OrderCreationError as e:
@@ -1259,10 +1456,10 @@ class OrderViewSet(viewsets.ModelViewSet):
         if new_status not in valid_statuses:
             return Response({'error': f'Invalid status. Choose from: {valid_statuses}'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Ensure requesting user is either seller of a product in the order, or an admin
+        # Ensure requesting user is either seller of a product in the order, or an authorized admin
         user = request.user
         is_order_seller = OrderItem.objects.filter(order=order, product__seller=user).exists()
-        is_admin = user.is_staff or user.user_type == 'admin'
+        is_admin = user_has_any_permission(user, ('orders.edit', 'orders.approve', 'orders.manage'))
 
         if not (is_order_seller or is_admin):
             return Response({'error': 'You do not have permission to update this order'}, status=status.HTTP_403_FORBIDDEN)
@@ -1329,9 +1526,9 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = get_object_or_404(Order, pk=pk)
         user = request.user
         
-        # Only admins can toggle this
-        if not (user.is_staff or user.user_type == 'admin'):
-            return Response({'error': 'Only administrators can update partner status'}, status=status.HTTP_403_FORBIDDEN)
+        # Only admins with orders.edit/orders.manage can toggle this
+        if not user_has_any_permission(user, ('orders.edit', 'orders.manage')):
+            return Response({'error': 'Only authorized order administrators can update partner status'}, status=status.HTTP_403_FORBIDDEN)
             
         # Toggle the boolean
         order.sent_to_partner = not order.sent_to_partner
@@ -1345,7 +1542,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     def ship_order(self, request, pk=None):
         order = get_object_or_404(Order, pk=pk)
         user = request.user
-        is_admin = user.is_staff or user.user_type == 'admin'
+        is_admin = user_has_any_permission(user, ('orders.edit', 'orders.manage'))
         is_order_seller = OrderItem.objects.filter(order=order, product__seller=user).exists()
         if not (is_admin or is_order_seller):
             return Response({'error': 'Permission denied'}, status=status.HTTP_403_FORBIDDEN)
@@ -1393,7 +1590,12 @@ class OrderViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], url_path='track')
     def track_order(self, request, pk=None):
         order = get_object_or_404(Order, pk=pk)
-        if not (request.user == order.user or request.user.is_staff or request.user.user_type == 'admin'):
+        is_order_seller = OrderItem.objects.filter(order=order, product__seller=request.user).exists()
+        if not (
+            request.user == order.user
+            or is_order_seller
+            or user_has_any_permission(request.user, ('orders.view', 'orders.manage', 'support.view'))
+        ):
             return Response({'error': 'Permission denied'}, status=status.HTTP_403_FORBIDDEN)
         if not order.tracking_number:
             return Response({'error': 'No tracking info'}, status=status.HTTP_404_NOT_FOUND)
@@ -1421,8 +1623,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = self.get_object()
         user = request.user
         
-        # Check permissions: owner or admin/staff
-        if order.user != user and not (user.is_staff or user.user_type == 'admin'):
+        # Check permissions: owner or authorized order admin
+        if order.user != user and not user_has_any_permission(user, ('orders.edit', 'orders.manage')):
             return Response({'error': 'You do not have permission to cancel this order'}, status=status.HTTP_403_FORBIDDEN)
             
         # Check current status: pre-dispatch only
@@ -1491,8 +1693,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = self.get_object()
         user = request.user
         
-        # Check permissions: owner or admin/staff
-        if order.user != user and not (user.is_staff or user.user_type == 'admin'):
+        # Check permissions: owner or authorized order/support admin
+        if order.user != user and not user_has_any_permission(user, ('orders.edit', 'orders.manage', 'support.edit')):
             return Response({'error': 'You do not have permission to return this order'}, status=status.HTTP_403_FORBIDDEN)
             
         # Check current status
@@ -1543,7 +1745,7 @@ class CustomerReviewViewSet(viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         review = self.get_object()
         user = request.user
-        is_admin = user.is_staff or user.user_type == 'admin'
+        is_admin = user_has_any_permission(user, ('products.edit', 'products.manage', 'support.manage'))
         if review.user != user and not is_admin:
             return Response({'error': 'You can only edit your own reviews'}, status=status.HTTP_403_FORBIDDEN)
         response = super().update(request, *args, **kwargs)
@@ -1553,7 +1755,7 @@ class CustomerReviewViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         review = self.get_object()
         user = request.user
-        is_admin = user.is_staff or user.user_type == 'admin'
+        is_admin = user_has_any_permission(user, ('products.delete', 'products.manage', 'support.manage'))
         if review.user != user and not is_admin:
             return Response({'error': 'You can only delete your own reviews'}, status=status.HTTP_403_FORBIDDEN)
         product = review.product
@@ -1573,7 +1775,7 @@ class CustomerReviewViewSet(viewsets.ModelViewSet):
         product_id = self.request.data.get('product')
 
         is_influencer = user.user_type == 'influencer'
-        is_admin = user.is_staff or user.user_type == 'admin'
+        is_admin = user_has_any_permission(user, ('products.create', 'products.manage'))
         has_purchased = OrderItem.objects.filter(
             order__user=user,
             product_id=product_id,
@@ -1931,7 +2133,7 @@ class WalletPayoutHistoryView(generics.ListAPIView):
 
 class AdminWalletPayoutListView(generics.ListAPIView):
     """GET: Admin only. List all wallet cash-withdrawal requests, optionally filtered by status."""
-    permission_classes = [permissions.IsAdminUser]
+    permission_classes = [require_rbac_permission('payouts.view', 'finance.view', 'payouts.manage', require_all=False)]
     serializer_class = WalletPayoutSerializer
 
     def get_queryset(self):
@@ -1943,14 +2145,45 @@ class AdminWalletPayoutListView(generics.ListAPIView):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([require_rbac_permission('payouts.approve', 'payouts.manage', require_all=False)])
 def admin_process_wallet_payout(request, payout_id):
     """POST: Admin only. action='complete' (record bank_reference) or action='reject'."""
-    if not (request.user.is_staff or request.user.user_type == 'admin'):
-        return Response({'error': 'Admin only'}, status=status.HTTP_403_FORBIDDEN)
-
     payout = get_object_or_404(WalletPayout, id=payout_id)
+    old_status = payout.status
     action = request.data.get('action')
+    if action not in ('complete', 'reject'):
+        return Response({'error': 'Action must be "complete" or "reject"'}, status=status.HTTP_400_BAD_REQUEST)
+
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    from accounts.rbac_phase3 import create_sensitive_approval_request, requires_maker_checker
+    from accounts.rbac_serializers import SensitiveActionApprovalSerializer
+    if requires_maker_checker('wallet_payout', amount=payout.amount):
+        try:
+            approval = create_sensitive_approval_request(
+                requester=request.user,
+                action_type='wallet_payout',
+                target_user=payout.user,
+                payload={
+                    'payout_id': payout.id,
+                    'decision': action,
+                    'bank_reference': request.data.get('bank_reference', ''),
+                    'admin_note': request.data.get('admin_note', ''),
+                },
+                reason=request.data.get('admin_note', '') or f'Wallet payout #{payout.id} ({action})',
+                target_label=f'Wallet payout #{payout.id} ({action}, ₹{payout.amount})',
+                ip_address=get_client_ip(request),
+            )
+        except DjangoValidationError as exc:
+            return Response({'error': exc.messages[0] if hasattr(exc, 'messages') else str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                'status': 'pending_approval',
+                'approval_required': True,
+                'message': 'Wallet payout processing requires second-party maker-checker approval.',
+                'approval': SensitiveActionApprovalSerializer(approval).data,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
 
     if action == 'complete':
         payout.status = 'completed'
@@ -1958,13 +2191,20 @@ def admin_process_wallet_payout(request, payout_id):
         payout.admin_note = request.data.get('admin_note', '')
         payout.processed_at = timezone.now()
         payout.save()
-    elif action == 'reject':
+    else:
         payout.status = 'rejected'
         payout.admin_note = request.data.get('admin_note', 'Rejected by admin')
         payout.processed_at = timezone.now()
         payout.save()
-    else:
-        return Response({'error': 'Action must be "complete" or "reject"'}, status=status.HTTP_400_BAD_REQUEST)
+
+    log_sensitive_admin_action(
+        actor=request.user,
+        target_user=payout.user,
+        target_label=f'Wallet payout #{payout.id} ({action})',
+        changes={'status': {'old': old_status, 'new': payout.status}, 'amount': str(payout.amount)},
+        reason=payout.admin_note or '',
+        ip_address=get_client_ip(request),
+    )
 
     return Response(WalletPayoutSerializer(payout).data)
 
@@ -1973,11 +2213,9 @@ class AdminWalletsView(views.APIView):
     """GET: Admin only. Full visibility into customer referral links, who referred whom,
     and every wallet transaction (direct + upline) — the customer-referral analog of
     AdminAffiliatesView."""
-    permission_classes = [permissions.IsAuthenticated, IsAdminOrReadOnly]
+    permission_classes = [require_rbac_permission('finance.view', 'payouts.view', 'finance.manage', require_all=False)]
 
     def get(self, request):
-        if not (request.user.is_staff or request.user.user_type == 'admin'):
-            return Response({'error': 'Unauthorized'}, status=status.HTTP_403_FORBIDDEN)
 
         links_data = []
         links = CustomerReferralLink.objects.select_related('user', 'referred_via', 'product').order_by('-created_at')
@@ -2044,7 +2282,7 @@ class PlatformSettingsView(views.APIView):
     def get_permissions(self):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), IsAdminOrReadOnly()]
+        return [require_rbac_permission('settings.edit', 'finance.manage', 'settings.manage', require_all=False)()]
 
     def get(self, request):
         return Response(get_platform_settings())
@@ -2059,10 +2297,42 @@ class PlatformSettingsView(views.APIView):
                     return Response({'error': 'Commission rate must be between 0 and 100'}, status=status.HTTP_400_BAD_REQUEST)
             except ValueError:
                 return Response({'error': 'Invalid commission rate'}, status=status.HTTP_400_BAD_REQUEST)
-            
+
+            from django.core.exceptions import ValidationError as DjangoValidationError
+            from accounts.rbac_phase3 import create_sensitive_approval_request, requires_maker_checker
+            from accounts.rbac_serializers import SensitiveActionApprovalSerializer
+            if requires_maker_checker('platform_commission'):
+                try:
+                    approval = create_sensitive_approval_request(
+                        requester=request.user,
+                        action_type='platform_commission',
+                        payload={'global_commission_rate': rate},
+                        reason=data.get('reason', '') or f'Update global platform commission to {rate}%',
+                        target_label=f'Global platform commission -> {rate}%',
+                        ip_address=get_client_ip(request),
+                    )
+                except DjangoValidationError as exc:
+                    return Response({'error': exc.messages[0] if hasattr(exc, 'messages') else str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+                return Response(
+                    {
+                        'status': 'pending_approval',
+                        'approval_required': True,
+                        'message': 'Global platform commission change requires second-party maker-checker approval.',
+                        'approval': SensitiveActionApprovalSerializer(approval).data,
+                    },
+                    status=status.HTTP_202_ACCEPTED,
+                )
+
             settings_dict = get_platform_settings()
+            old_rate = settings_dict.get('global_commission_rate')
             settings_dict['global_commission_rate'] = rate
             save_platform_settings(settings_dict)
+            log_sensitive_admin_action(
+                actor=request.user,
+                target_label='Global platform commission rate',
+                changes={'global_commission_rate': {'old': old_rate, 'new': rate}},
+                ip_address=get_client_ip(request),
+            )
             return Response(settings_dict)
         return Response({'error': 'global_commission_rate is required'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2072,7 +2342,7 @@ class StoreSettingsView(views.APIView):
     def get_permissions(self):
         if self.request.method in permissions.SAFE_METHODS:
             return [permissions.AllowAny()]
-        return [permissions.IsAuthenticated(), IsAdminOrReadOnly()]
+        return [require_rbac_permission('store_content.edit', 'store_content.manage', 'settings.edit', 'settings.manage', require_all=False)()]
 
     def get(self, request):
         settings_obj = StoreSettings.get_settings()
@@ -2135,11 +2405,9 @@ def seller_hub_stats(request):
 
 class AdminAffiliatesView(views.APIView):
     """GET: Admin only. View all affiliate links and associated buyers."""
-    permission_classes = [permissions.IsAuthenticated, IsAdminOrReadOnly]
+    permission_classes = [require_rbac_permission('marketing.view', 'finance.view', 'analytics.view', 'marketing.manage', require_all=False)]
 
     def get(self, request):
-        if not request.user.is_staff:
-            return Response({'error': 'Unauthorized'}, status=status.HTTP_403_FORBIDDEN)
         
         affiliates_data = []
         reviews = ProductReview.objects.select_related('influencer', 'product').all().order_by('-created_at')
@@ -2199,25 +2467,26 @@ class AdminAffiliatesView(views.APIView):
 
 class AdminUpdateAffiliateRateView(views.APIView):
     """PUT: Admin only. Update custom discount and commission rates for a referral link."""
-    permission_classes = [permissions.IsAuthenticated, IsAdminOrReadOnly]
+    permission_classes = [require_rbac_permission('marketing.edit', 'finance.edit', 'marketing.manage', 'finance.manage', require_all=False)]
 
     def put(self, request, pk):
-        if not request.user.is_staff:
-            return Response({'error': 'Unauthorized'}, status=status.HTTP_403_FORBIDDEN)
         
         review = get_object_or_404(ProductReview, id=pk)
         
         custom_discount_percent = request.data.get('custom_discount_percent')
         custom_commission_rate = request.data.get('custom_commission_rate')
         
+        new_discount = review.custom_discount_percent
+        new_commission = review.custom_commission_rate
+
         if custom_discount_percent is not None:
             if custom_discount_percent == "":
-                review.custom_discount_percent = None
+                new_discount = None
             else:
                 try:
                     val = int(custom_discount_percent)
                     if 0 <= val <= 100:
-                        review.custom_discount_percent = val
+                        new_discount = val
                     else:
                         return Response({'error': 'Discount percent must be between 0 and 100'}, status=status.HTTP_400_BAD_REQUEST)
                 except ValueError:
@@ -2225,17 +2494,48 @@ class AdminUpdateAffiliateRateView(views.APIView):
                     
         if custom_commission_rate is not None:
             if custom_commission_rate == "":
-                review.custom_commission_rate = None
+                new_commission = None
             else:
                 try:
                     val = int(custom_commission_rate)
                     if 0 <= val <= 100:
-                        review.custom_commission_rate = val
+                        new_commission = val
                     else:
                         return Response({'error': 'Commission rate must be between 0 and 100'}, status=status.HTTP_400_BAD_REQUEST)
                 except ValueError:
                     return Response({'error': 'Invalid commission rate'}, status=status.HTTP_400_BAD_REQUEST)
-                    
+
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from accounts.rbac_phase3 import create_sensitive_approval_request, requires_maker_checker
+        from accounts.rbac_serializers import SensitiveActionApprovalSerializer
+        if requires_maker_checker('affiliate_rate_change'):
+            try:
+                approval = create_sensitive_approval_request(
+                    requester=request.user,
+                    action_type='affiliate_rate_change',
+                    payload={
+                        'review_id': review.id,
+                        'custom_discount_percent': new_discount,
+                        'custom_commission_rate': new_commission,
+                    },
+                    reason=request.data.get('reason', '') or f'Update affiliate rates for review #{review.id}',
+                    target_label=f'Affiliate rates for review #{review.id}',
+                    ip_address=get_client_ip(request),
+                )
+            except DjangoValidationError as exc:
+                return Response({'error': exc.messages[0] if hasattr(exc, 'messages') else str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {
+                    'status': 'pending_approval',
+                    'approval_required': True,
+                    'message': 'Affiliate rate change requires second-party maker-checker approval.',
+                    'approval': SensitiveActionApprovalSerializer(approval).data,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
+        review.custom_discount_percent = new_discount
+        review.custom_commission_rate = new_commission
         review.save()
         return Response({
             'id': review.id,
@@ -2329,12 +2629,9 @@ class ResolveReferralView(views.APIView):
 
 class AdminAnalyticsView(views.APIView):
     """GET: Admin only. Aggregated real-time analytics for the admin portal."""
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [require_rbac_permission('analytics.view', 'analytics.manage', require_all=False)]
 
     def get(self, request):
-        user = request.user
-        if not (user.is_staff or getattr(user, 'user_type', None) == 'admin'):
-            return Response({'error': 'Unauthorized'}, status=status.HTTP_403_FORBIDDEN)
 
         now = timezone.now()
 
@@ -2736,20 +3033,25 @@ def verify_razorpay_payment(request):
     # Signature valid — place the actual order using the SAME logic as COD orders,
     # so referral discounts, affiliate commissions, and wallet crediting/redemption
     # all behave identically regardless of payment method.
-    order_data = {**request.data, 'payment_method': 'razorpay'}
+    requested_method = request.data.get('payment_method')
+    effective_method = 'partial_cod' if requested_method == 'partial_cod' else 'razorpay'
+    order_data = {**request.data, 'payment_method': effective_method}
     try:
         with transaction.atomic():
             order = create_order_for_user(request.user, order_data)
             if paid_paise is not None:
-                due_paise = int((order.final_amount * 100).to_integral_value())
-                if paid_paise + 100 < due_paise:   # paid less than the order total (1 rupee tolerance)
-                    logger.error('UNDERPAYMENT: payment %s paid %s paise but order total is %s paise (user %s)',
+                # For Partial COD, customer pays ₹100 online upfront (order.online_paid_amount);
+                # for full online checkout, customer pays the entire order.final_amount.
+                expected_online_amount = order.online_paid_amount if effective_method == 'partial_cod' else order.final_amount
+                due_paise = int((expected_online_amount * 100).to_integral_value())
+                if paid_paise + 100 < due_paise:   # paid less than required online amount (1 rupee tolerance)
+                    logger.error('UNDERPAYMENT: payment %s paid %s paise but expected %s paise (user %s)',
                                  rzp_payment_id, paid_paise, due_paise, request.user.id)
                     raise OrderCreationError(
                         f'The amount paid does not match your order total. Your order was not placed. '
                         f'Please contact support with payment id {rzp_payment_id}.', status.HTTP_400_BAD_REQUEST)
                 if paid_paise - 100 > due_paise:
-                    logger.warning('OVERPAYMENT: payment %s paid %s paise, order total %s paise (order %s) - review for refund',
+                    logger.warning('OVERPAYMENT: payment %s paid %s paise, expected %s paise (order %s) - review for refund',
                                    rzp_payment_id, paid_paise, due_paise, order.order_id)
                 order.razorpay_order_id = rzp_order_id
                 order.razorpay_payment_id = rzp_payment_id
@@ -2757,8 +3059,16 @@ def verify_razorpay_payment(request):
     except OrderCreationError as e:
         return Response({'error': e.message}, status=e.status_code)
 
-    return Response({'order_id': order.order_id, 'razorpay_payment_id': rzp_payment_id,
-                     'expected_delivery_date': order.expected_delivery_date})
+    return Response({
+        'order_id': order.order_id,
+        'razorpay_payment_id': rzp_payment_id,
+        'expected_delivery_date': order.expected_delivery_date,
+        'payment_method': order.payment_method,
+        'cod_fee': str(order.cod_fee),
+        'online_paid_amount': str(order.online_paid_amount),
+        'cod_remaining_amount': str(order.cod_remaining_amount),
+        'final_amount': str(order.final_amount),
+    })
 
 
 @api_view(['POST'])
@@ -2816,11 +3126,9 @@ class BroadcastOfferView(views.APIView):
     POST: Admin only. Send a WhatsApp offer broadcast to all users or a subset.
     Body: { message, user_ids (optional list of user IDs) }
     """
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [require_rbac_permission('marketing.create', 'marketing.manage', require_all=False)]
 
     def post(self, request):
-        if not (request.user.is_staff or request.user.user_type == 'admin'):
-            return Response({'error': 'Unauthorized'}, status=status.HTTP_403_FORBIDDEN)
 
         message = request.data.get('message', '').strip()
         user_ids = request.data.get('user_ids', None)  # None = all users
@@ -2871,12 +3179,9 @@ class BroadcastOfferView(views.APIView):
 # ── Influencer Media: admin upload / influencer view ──────────────────────────
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([require_rbac_permission('marketing.create', 'products.edit', 'marketing.manage', require_all=False)])
 def upload_influencer_media(request, product_id):
     """Admin uploads photo/video for a product. Only influencers can later view it."""
-    if not (request.user.is_staff or request.user.user_type == 'admin'):
-        return Response({'error': 'Admin only'}, status=status.HTTP_403_FORBIDDEN)
-
     product = get_object_or_404(Product, pk=product_id)
     files = request.FILES.getlist('files') or request.FILES.getlist('file')
     media_type = request.data.get('media_type', 'image')
@@ -2901,9 +3206,11 @@ def upload_influencer_media(request, product_id):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def list_influencer_media(request, product_id):
-    """Influencers and admins can view collab media for a product."""
-    if request.user.user_type not in ('influencer', 'admin') and not request.user.is_staff:
-        return Response({'error': 'Influencers only'}, status=status.HTTP_403_FORBIDDEN)
+    """Influencers and authorized admins can view collab media for a product."""
+    if request.user.user_type != 'influencer' and not user_has_any_permission(
+        request.user, ('marketing.view', 'products.view', 'marketing.manage')
+    ):
+        return Response({'error': 'Influencers or authorized admins only'}, status=status.HTTP_403_FORBIDDEN)
 
     product = get_object_or_404(Product, pk=product_id)
     qs = ProductInfluencerMedia.objects.filter(product=product).order_by('-uploaded_at')
@@ -2912,12 +3219,9 @@ def list_influencer_media(request, product_id):
 
 
 @api_view(['DELETE'])
-@permission_classes([IsAuthenticated])
+@permission_classes([require_rbac_permission('marketing.delete', 'products.delete', 'marketing.manage', require_all=False)])
 def delete_influencer_media(request, media_id):
     """Admin deletes a specific influencer media item."""
-    if not (request.user.is_staff or request.user.user_type == 'admin'):
-        return Response({'error': 'Admin only'}, status=status.HTTP_403_FORBIDDEN)
-
     obj = get_object_or_404(ProductInfluencerMedia, pk=media_id)
     if obj.file:
         try:
@@ -3185,11 +3489,14 @@ def import_template(request):
         Inventories page, headings only."""
     from django.http import HttpResponse
     user = request.user
-    if user.user_type not in ('seller', 'admin') and not user.is_staff:
-        return Response({'error': 'Only sellers or admins can download the template'}, status=status.HTTP_403_FORBIDDEN)
+    is_catalog_admin = user_has_any_permission(
+        user, ('products.create', 'products.manage', 'inventory.create', 'inventory.manage')
+    )
+    if user.user_type != 'seller' and not is_catalog_admin:
+        return Response({'error': 'Only sellers or authorized admins can download the template'}, status=status.HTTP_403_FORBIDDEN)
     if (request.query_params.get('template') or '').lower() == 'inventory':
-        if not (user.is_staff or user.user_type == 'admin'):
-            return Response({'error': 'The inventory template is for admins. Sellers: use the seller template in your dashboard.'},
+        if not user_has_any_permission(user, ('inventory.create', 'inventory.manage', 'products.manage')):
+            return Response({'error': 'The inventory template is for authorized inventory admins. Sellers: use the seller template in your dashboard.'},
                             status=status.HTTP_403_FORBIDDEN)
         with open(INVENTORY_TEMPLATE_FILE, 'rb') as f:
             body = f.read()
@@ -3301,9 +3608,11 @@ def import_shopify_csv(request):
                         (Shopify exports often carry 0 for untracked items).
     """
     user = request.user
-    is_admin = user.is_staff or user.user_type == 'admin'
-    if user.user_type not in ('seller', 'admin') and not user.is_staff:
-        return Response({'error': 'Only sellers or admins can import products'}, status=status.HTTP_403_FORBIDDEN)
+    is_admin = user_has_any_permission(
+        user, ('products.create', 'products.manage', 'inventory.create', 'inventory.manage')
+    )
+    if user.user_type != 'seller' and not is_admin:
+        return Response({'error': 'Only sellers or authorized catalog admins can import products'}, status=status.HTTP_403_FORBIDDEN)
 
     csv_file = request.FILES.get('file')
     if not csv_file:
@@ -3600,8 +3909,46 @@ def seller_reviews(request, seller_id):
         return Response({'error': 'Seller not found'}, status=status.HTTP_404_NOT_FOUND)
 
     if request.method == 'GET':
-        reviews = SellerReview.objects.filter(seller=seller)
-        return Response(SellerReviewSerializer(reviews, many=True).data)
+        from .models import CustomerReview
+        store_reviews = SellerReview.objects.filter(seller=seller).select_related('buyer', 'order')
+        product_reviews = CustomerReview.objects.filter(product__seller=seller).select_related('user', 'product')
+
+        combined = []
+        for r in store_reviews:
+            combined.append({
+                'id': f'store-{r.id}',
+                'review_type': 'store',
+                'buyer': r.buyer_id,
+                'buyer_username': r.buyer.username if r.buyer_id else 'Buyer',
+                'seller': r.seller_id,
+                'order': r.order_id,
+                'product_id': None,
+                'product_name': None,
+                'product_image': None,
+                'rating': r.rating,
+                'comment': r.comment,
+                'image': '',
+                'created_at': r.created_at.isoformat() if r.created_at else None,
+            })
+        for r in product_reviews:
+            combined.append({
+                'id': f'product-{r.id}',
+                'review_type': 'product',
+                'buyer': r.user_id,
+                'buyer_username': r.user.username if r.user_id else 'Buyer',
+                'seller': seller.id,
+                'order': None,
+                'product_id': r.product_id,
+                'product_name': r.product.name if r.product_id else None,
+                'product_image': r.product.image if r.product_id else None,
+                'rating': r.rating,
+                'comment': r.comment,
+                'image': r.image or '',
+                'created_at': r.created_at.isoformat() if r.created_at else None,
+            })
+
+        combined.sort(key=lambda item: item['created_at'] or '', reverse=True)
+        return Response(combined)
 
     if not request.user.is_authenticated:
         return Response({'error': 'Login required'}, status=status.HTTP_401_UNAUTHORIZED)
@@ -3753,7 +4100,7 @@ class SellerPayoutHistoryView(generics.ListAPIView):
 # ── Admin Payout Management ─────────────────────────────────────────────────
 
 class AdminPayoutListView(generics.ListAPIView):
-    permission_classes = [permissions.IsAdminUser]
+    permission_classes = [require_rbac_permission('payouts.view', 'finance.view', 'payouts.manage', require_all=False)]
 
     def get_serializer_class(self):
         from .serializers import AdminSellerPayoutSerializer
@@ -3769,16 +4116,47 @@ class AdminPayoutListView(generics.ListAPIView):
 
 
 @api_view(['POST'])
-@permission_classes([IsAuthenticated])
+@permission_classes([require_rbac_permission('payouts.approve', 'payouts.manage', require_all=False)])
 def admin_process_payout(request, payout_id):
     from .models import SellerPayout
     from .serializers import AdminSellerPayoutSerializer
 
-    if not (request.user.is_staff or request.user.user_type == 'admin'):
-        return Response({'error': 'Admin only'}, status=status.HTTP_403_FORBIDDEN)
-
     payout = get_object_or_404(SellerPayout, id=payout_id)
+    old_status = payout.status
     action = request.data.get('action')  # 'complete' or 'reject'
+    if action not in ('complete', 'reject'):
+        return Response({'error': 'Action must be "complete" or "reject"'}, status=status.HTTP_400_BAD_REQUEST)
+
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    from accounts.rbac_phase3 import create_sensitive_approval_request, requires_maker_checker
+    from accounts.rbac_serializers import SensitiveActionApprovalSerializer
+    if requires_maker_checker('seller_payout', amount=payout.amount):
+        try:
+            approval = create_sensitive_approval_request(
+                requester=request.user,
+                action_type='seller_payout',
+                target_user=payout.seller,
+                payload={
+                    'payout_id': payout.id,
+                    'decision': action,
+                    'bank_reference': request.data.get('bank_reference', ''),
+                    'admin_note': request.data.get('admin_note', ''),
+                },
+                reason=request.data.get('admin_note', '') or f'Seller payout #{payout.id} ({action})',
+                target_label=f'Seller payout #{payout.id} ({action}, ₹{payout.amount})',
+                ip_address=get_client_ip(request),
+            )
+        except DjangoValidationError as exc:
+            return Response({'error': exc.messages[0] if hasattr(exc, 'messages') else str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                'status': 'pending_approval',
+                'approval_required': True,
+                'message': 'Seller payout processing requires second-party maker-checker approval.',
+                'approval': SensitiveActionApprovalSerializer(approval).data,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
 
     if action == 'complete':
         payout.status = 'completed'
@@ -3786,24 +4164,32 @@ def admin_process_payout(request, payout_id):
         payout.admin_note = request.data.get('admin_note', '')
         payout.processed_at = timezone.now()
         payout.save()
-    elif action == 'reject':
+    else:
         payout.status = 'rejected'
         payout.admin_note = request.data.get('admin_note', 'Rejected by admin')
         payout.processed_at = timezone.now()
         payout.save()
-    else:
-        return Response({'error': 'Action must be "complete" or "reject"'}, status=status.HTTP_400_BAD_REQUEST)
+
+    log_sensitive_admin_action(
+        actor=request.user,
+        target_user=payout.seller,
+        target_label=f'Seller payout #{payout.id} ({action})',
+        changes={'status': {'old': old_status, 'new': payout.status}, 'amount': str(payout.amount)},
+        reason=payout.admin_note or '',
+        ip_address=get_client_ip(request),
+    )
 
     return Response(AdminSellerPayoutSerializer(payout).data)
 
 
 class NewsletterBroadcastView(views.APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [require_rbac_permission('marketing.create', 'marketing.manage', require_all=False)()]
+        return [require_rbac_permission('marketing.view', 'marketing.manage', require_all=False)()]
 
     def get(self, request):
         """Return subscriber list and count."""
-        if not (request.user.is_staff or request.user.user_type == 'admin'):
-            return Response({'error': 'Admin only'}, status=status.HTTP_403_FORBIDDEN)
         from .models import NewsletterSubscriber
         subs = NewsletterSubscriber.objects.all().order_by('-subscribed_at')
         data = [
@@ -3820,8 +4206,6 @@ class NewsletterBroadcastView(views.APIView):
 
     def post(self, request):
         """Send bulk email to all active newsletter subscribers."""
-        if not (request.user.is_staff or request.user.user_type == 'admin'):
-            return Response({'error': 'Admin only'}, status=status.HTTP_403_FORBIDDEN)
 
         subject = request.data.get('subject', '').strip()
         message = request.data.get('message', '').strip()

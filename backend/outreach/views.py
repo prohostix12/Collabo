@@ -20,14 +20,16 @@ MAX_RECIPIENTS = 2000
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 
 
-class IsAdmin(BasePermission):
-    def has_permission(self, request, view):
-        u = request.user
-        return bool(u and u.is_authenticated and (u.is_staff or u.is_superuser or getattr(u, 'user_type', '') == 'admin'))
+from accounts.rbac import require_rbac_permission
 
 
 class AdminView(APIView):
-    permission_classes = [IsAuthenticated, IsAdmin]
+    def get_permissions(self):
+        if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return [require_rbac_permission('marketing.view', 'marketing.manage', require_all=False)()]
+        if self.request.method == 'DELETE':
+            return [require_rbac_permission('marketing.delete', 'marketing.manage', require_all=False)()]
+        return [require_rbac_permission('marketing.create', 'marketing.edit', 'marketing.manage', require_all=False)()]
 
 
 def _dt(v):

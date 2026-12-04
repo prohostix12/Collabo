@@ -208,16 +208,39 @@ REST_FRAMEWORK = {
 
 # JWT Settings
 from datetime import timedelta
+from decimal import Decimal
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(days=1),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
-    'ROTATE_REFRESH_TOKENS': False,
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=config('JWT_ACCESS_TOKEN_MINUTES', default=60 if not DEBUG else 1440, cast=int)),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=config('JWT_REFRESH_TOKEN_DAYS', default=7, cast=int)),
+    'ROTATE_REFRESH_TOKENS': config('JWT_ROTATE_REFRESH_TOKENS', default=False, cast=bool),
     'BLACKLIST_AFTER_ROTATION': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
+# Legacy JWT migration control: keep False during rollout so pre-session tokens expire naturally,
+# then enable JWT_REQUIRE_SESSION_ID=True in production after 7 days.
+JWT_REQUIRE_SESSION_ID = config('JWT_REQUIRE_SESSION_ID', default=False, cast=bool)
 
-# CORS Settings
-CORS_ALLOW_ALL_ORIGINS = True  # For dev, restrict in production
+# Explicit RBAC Maker-Checker Policy (secure defaults; overridable via environment variables)
+RBAC_MAKER_CHECKER = {
+    'enabled': config('RBAC_MAKER_CHECKER_ENABLED', default=True, cast=bool),
+    'seller_payout': config('RBAC_MC_SELLER_PAYOUT', default=True, cast=bool),
+    'wallet_payout': config('RBAC_MC_WALLET_PAYOUT', default=True, cast=bool),
+    'payout_threshold': Decimal(config('RBAC_MC_PAYOUT_THRESHOLD', default='0')),
+    'platform_commission': config('RBAC_MC_PLATFORM_COMMISSION', default=True, cast=bool),
+    'seller_commission': config('RBAC_MC_SELLER_COMMISSION', default=True, cast=bool),
+    'elevated_role_assignment': config('RBAC_MC_ELEVATED_ROLE', default=True, cast=bool),
+    'elevated_permission_grant': config('RBAC_MC_ELEVATED_PERM', default=True, cast=bool),
+    'elevated_invitation': config('RBAC_MC_ELEVATED_INVITE', default=True, cast=bool),
+    'elevated_role_reactivation': config('RBAC_MC_ELEVATED_REACTIVATE', default=True, cast=bool),
+    'user_delete': config('RBAC_MC_USER_DELETE', default=True, cast=bool),
+    'admin_password_reset': config('RBAC_MC_ADMIN_PW_RESET', default=True, cast=bool),
+    'seller_suspend': config('RBAC_MC_SELLER_SUSPEND', default=True, cast=bool),
+    'affiliate_rate_change': config('RBAC_MC_AFFILIATE_RATE', default=True, cast=bool),
+    'privileged_employee_deactivate': config('RBAC_MC_PRIVILEGED_DEACTIVATE', default=True, cast=bool),
+}
+
+# CORS Settings (explicit origins in production; allow-all only in DEBUG dev)
+CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOW_CREDENTIALS = True
 
 # Stripe Settings
@@ -256,8 +279,8 @@ ALLOWED_HOSTS = [
     'www.collabo.co.in',
 ]
 
-# CORS & CSRF Configuration
-CORS_ALLOW_ALL_ORIGINS = True  # Fallback for flexibility
+# CORS & CSRF Configuration (strict explicit allow-list when DEBUG=False)
+CORS_ALLOW_ALL_ORIGINS = DEBUG
 CORS_ALLOWED_ORIGINS = [
     "https://collabo-4q46.vercel.app",
     "https://collabo-backend-uyi4.onrender.com",
@@ -285,9 +308,10 @@ if not DEBUG:
     SECURE_BROWSER_XSS_FILTER = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = 'DENY'
-    SECURE_SSL_REDIRECT = False
-    SESSION_COOKIE_SECURE = False
-    CSRF_COOKIE_SECURE = False
+    SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=False, cast=bool)
+    SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=True, cast=bool)
+    CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=True, cast=bool)
+    SESSION_COOKIE_HTTPONLY = True
 else:
     # Always set proxy header on Render environments
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
@@ -295,8 +319,8 @@ else:
 
 
 
-# Frontend URL for password reset links, etc.
-FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:3000')
+# Frontend URL for password reset and invitation links — defaults safely to https://collabo.co.in in production
+FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:3000' if DEBUG else 'https://collabo.co.in')
 
 # Gupshup WhatsApp / SMS
 GUPSHUP_API_KEY = config('GUPSHUP_API_KEY', default='')

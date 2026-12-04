@@ -35,48 +35,125 @@ Team Collabo
 
         html_message = f"""
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <style>
-    body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; }}
-    .container {{ max-width: 600px; margin: 0 auto; padding: 20px; }}
-    .header {{ background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: white; padding: 36px 30px; text-align: center; border-radius: 12px 12px 0 0; }}
-    .header h1 {{ margin: 0; font-size: 26px; }}
-    .header p {{ margin: 8px 0 0; opacity: 0.9; font-size: 14px; }}
-    .content {{ background: #fff; padding: 30px; border-radius: 0 0 12px 12px; border: 1px solid #f0f0f0; }}
-    .bonus {{ background: #fff7ed; border: 1px solid #fed7aa; padding: 14px 20px; border-radius: 10px; text-align: center; margin: 20px 0; font-weight: bold; color: #c2410c; }}
-    .features {{ background: #f9fafb; padding: 20px; border-radius: 10px; margin: 20px 0; }}
-    .feature {{ padding: 7px 0; color: #374151; }}
-    .feature::before {{ content: "✓"; color: #f97316; font-weight: bold; margin-right: 10px; }}
-    .btn {{ display: inline-block; padding: 14px 36px; background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); color: white !important; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 15px; margin: 20px 0; }}
-    .footer {{ text-align: center; color: #9ca3af; font-size: 12px; margin-top: 24px; }}
-  </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Welcome to Collabo</title>
 </head>
-<body>
-  <div class="container">
-    <div class="header">
-      <img src="https://collabo.co.in/collabo-logo.png" alt="Collabo" style="height:54px;margin-bottom:14px;display:block;margin-left:auto;margin-right:auto;" />
-      <h1>👋 Welcome to Collabo!</h1>
-      <p>Your smart shopping journey starts here</p>
-    </div>
-    <div class="content">
-      <p>Hi <strong>{name}</strong>!</p>
-      <p>We're thrilled to have you on board. Your account is ready and waiting for you.</p>
-      <div class="bonus">🎁 You've received <strong>10 Reward Points</strong> as a welcome bonus!</div>
-      <div class="features">
-        <div class="feature">Browse thousands of quality products</div>
-        <div class="feature">Earn rewards on every purchase</div>
-        <div class="feature">Share products and earn commissions</div>
-        <div class="feature">Track your orders in real time</div>
-      </div>
-      <center><a href="https://collabo.co.in" class="btn">Start Shopping Now</a></center>
-      <p>Questions? We're always here at <a href="mailto:support@collabo.co.in">support@collabo.co.in</a></p>
-      <div class="footer">
-        <p>Best regards,<br><strong>Team Collabo</strong></p>
-        <p>© 2026 Collabo Marketplace. All rights reserved.</p>
-      </div>
-    </div>
-  </div>
+<body style="margin:0;padding:0;background-color:#F4F7F7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0C2538;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F7F7;padding:36px 16px;">
+    <tr>
+      <td align="center">
+        <!-- Main Container -->
+        <table role="presentation" width="540" cellspacing="0" cellpadding="0" border="0" style="max-width:540px;width:100%;background-color:#FFFFFF;border-radius:18px;overflow:hidden;border:1px solid #E2ECEC;box-shadow:0 8px 28px rgba(11,53,59,0.06);">
+          <!-- Thin Collabo Brand Accent Bar -->
+          <tr>
+            <td style="height:4px;background:linear-gradient(90deg,#0B353B 0%,#1B6B6B 55%,#F26B3A 100%);font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+
+          <!-- Clean Brand Header -->
+          <tr>
+            <td style="padding:32px 36px 20px 36px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:24px;">
+                <tr>
+                  <td valign="middle" style="padding-right:9px;">
+                    <img src="https://collabo.co.in/favicon-192.png" alt="Collabo" width="26" height="26" style="display:block;border:0;width:26px;height:26px;" />
+                  </td>
+                  <td valign="middle" style="font-size:19px;font-weight:800;color:#0B353B;letter-spacing:-0.4px;">
+                    Collabo
+                  </td>
+                </tr>
+              </table>
+
+              <h1 style="margin:0 0 10px 0;font-size:24px;line-height:1.3;font-weight:800;color:#0C2538;letter-spacing:-0.3px;">
+                Welcome to Collabo, {name}
+              </h1>
+              <p style="margin:0;font-size:14.5px;line-height:1.6;color:#526575;">
+                Your account is all set. Discover trending products, earn rewards on every purchase, and share what you love.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Innovative Digital Wallet Bonus Pass -->
+          <tr>
+            <td style="padding:6px 36px 24px 36px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:linear-gradient(135deg,#0B353B 0%,#135562 100%);border-radius:14px;">
+                <tr>
+                  <td style="padding:18px 20px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td valign="middle">
+                          <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:1.1px;color:#8ED6D1;margin-bottom:4px;">
+                            Welcome Bonus Credited
+                          </div>
+                          <div style="font-size:16px;font-weight:800;color:#FFFFFF;line-height:1.3;">
+                            10 Reward Points in your wallet
+                          </div>
+                        </td>
+                        <td align="right" valign="middle" width="84">
+                          <div style="display:inline-block;padding:8px 14px;border-radius:10px;background-color:#F26B3A;color:#FFFFFF;font-size:14px;font-weight:800;letter-spacing:0.2px;white-space:nowrap;">
+                            +10 PTS
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Simple 3-Point Checklist -->
+          <tr>
+            <td style="padding:0 36px 26px 36px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #EEF4F4;padding-top:18px;">
+                <tr>
+                  <td style="padding:6px 0;font-size:13.5px;color:#334155;line-height:1.5;">
+                    <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background-color:#1B6B6B;margin-right:10px;vertical-align:middle;"></span>
+                    Shop curated products across top categories
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:6px 0;font-size:13.5px;color:#334155;line-height:1.5;">
+                    <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background-color:#F26B3A;margin-right:10px;vertical-align:middle;"></span>
+                    Earn rewards &amp; share products for referral commissions
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:6px 0;font-size:13.5px;color:#334155;line-height:1.5;">
+                    <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background-color:#1B6B6B;margin-right:10px;vertical-align:middle;"></span>
+                    Track your orders live from checkout to doorstep
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Single Clean CTA -->
+          <tr>
+            <td style="padding:0 36px 32px 36px;">
+              <a href="https://collabo.co.in" style="display:inline-block;padding:13px 30px;background-color:#F26B3A;color:#FFFFFF !important;text-decoration:none;border-radius:11px;font-weight:700;font-size:14px;letter-spacing:0.1px;">
+                Start Shopping &rarr;
+              </a>
+            </td>
+          </tr>
+
+          <!-- Minimal Standard Footer -->
+          <tr>
+            <td style="background-color:#F9FBFB;border-top:1px solid #EDF3F3;padding:18px 36px;">
+              <p style="margin:0 0 4px 0;font-size:12px;color:#64748B;line-height:1.5;">
+                Need help? Reply or write to <a href="mailto:support@collabo.co.in" style="color:#1B6B6B;font-weight:600;text-decoration:none;">support@collabo.co.in</a>
+              </p>
+              <p style="margin:0;font-size:11.5px;color:#94A3B8;">
+                Team Collabo &bull; <a href="https://collabo.co.in" style="color:#94A3B8;text-decoration:none;">collabo.co.in</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>
         """.strip()

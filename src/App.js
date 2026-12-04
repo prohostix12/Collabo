@@ -7,6 +7,7 @@ import ToastContainer from './components/Notifications/ToastContainer';
 import Login from './components/Auth/Login';
 import Register from './components/Auth/Register';
 import ForgotPassword from './components/Auth/ForgotPassword';
+import AcceptInvitePage from './components/Auth/AcceptInvitePage';
 import CompanyDashboard from './components/Dashboard/CompanyDashboard';
 import AdminDashboard from './components/Dashboard/AdminDashboard';
 import SellerDashboard from './components/Dashboard/SellerDashboard';
@@ -71,6 +72,7 @@ function AppRoutes() {
       <Route path="/login" element={<RedirectHomeKeepingQuery />} />
       <Route path="/register" element={<RedirectHomeKeepingQuery />} />
       <Route path="/forgot-password" element={<RedirectHomeKeepingQuery />} />
+      <Route path="/accept-invite" element={<AcceptInvitePage />} />
       
       {/* OAuth Callback Routes */}
       <Route path="/auth/:platform/callback" element={

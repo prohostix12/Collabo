@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Store, Package, Plus, X, Clock, CheckCircle2, XCircle,
@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import {
   ResponsiveContainer, ComposedChart, Area, Line, Bar, BarChart, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip,
+  XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from 'recharts';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
@@ -160,11 +160,24 @@ const SellerDashboard = () => {
   const [formError, setFormError] = useState('');
   const [deletingId, setDeletingId] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null); // { title, message, confirmLabel, onConfirm }
-  const [activeTab, setActiveTab] = useState('overview');
+  const SELLER_TABS = ['overview', 'orders', 'products', 'inventory', 'pricing', 'payouts', 'reviews', 'analytics', 'store'];
+  const getTabFromPath = (pathname) => {
+    const seg = pathname.replace(/^\/dashboard\/?/, '').split('/').filter(Boolean)[0];
+    return SELLER_TABS.includes(seg) ? seg : 'overview';
+  };
+  const [activeTab, setActiveTabState] = useState(() => getTabFromPath(location.pathname));
+  const setActiveTab = useCallback((tab) => {
+    setActiveTabState(tab);
+    const targetPath = tab === 'overview' ? '/dashboard' : `/dashboard/${tab}`;
+    if (location.pathname !== targetPath) {
+      navigate(targetPath);
+    }
+  }, [navigate, location.pathname]);
   const [analytics, setAnalytics] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [salesSearch, setSalesSearch] = useState('');
   const [salesSortBy, setSalesSortBy] = useState('revenue');
+  const [showAllSalesProducts, setShowAllSalesProducts] = useState(false);
 
   // Earnings & payouts
   const [earnings, setEarnings] = useState(null);
@@ -287,33 +300,81 @@ const SellerDashboard = () => {
   const [chartCustomEnd, setChartCustomEnd] = useState('');
   const [chartMonthly, setChartMonthly] = useState(null);
   const [chartLoading, setChartLoading] = useState(false);
+  const [liveChartEnabled, setLiveChartEnabled] = useState(true);
+  const [lastLiveSync, setLastLiveSync] = useState(() => new Date());
+  const [liveSaleDelta, setLiveSaleDelta] = useState(null);
+  const prevLiveMetricsRef = useRef({ revenue: null, orders: null });
 
-  const fetchChartRange = useCallback((range, customStart, customEnd) => {
+  const buildRangeQuery = useCallback((range, customStart, customEnd) => {
     const now = new Date();
     const toISO = (d) => d.toISOString().slice(0, 10);
-    let start_date = null;
-    let end_date = null;
     if (range === 'custom') {
-      if (!customStart || !customEnd) return;
-      start_date = customStart;
-      end_date = customEnd;
-    } else {
-      const days = { '1d': 1, '7d': 7, '30d': 30, '90d': 90, '6m': 183, '12m': 365 }[range] || 183;
-      const startD = new Date(now);
-      startD.setDate(startD.getDate() - days);
-      start_date = toISO(startD);
-      end_date = toISO(now);
+      if (!customStart || !customEnd) return null;
+      return `?start_date=${customStart}&end_date=${customEnd}`;
     }
-    setChartLoading(true);
-    api.get(`/ecommerce/seller/analytics/?start_date=${start_date}&end_date=${end_date}`)
-      .then(res => setChartMonthly(res.data.monthly))
-      .catch(() => {})
-      .finally(() => setChartLoading(false));
+    const days = { '1d': 1, '7d': 7, '30d': 30, '90d': 90, '6m': 183, '12m': 365 }[range] || 183;
+    const startD = new Date(now);
+    startD.setDate(startD.getDate() - days);
+    return `?start_date=${toISO(startD)}&end_date=${toISO(now)}`;
   }, []);
+
+  const fetchChartRange = useCallback((range, customStart, customEnd, silent = false) => {
+    const query = buildRangeQuery(range, customStart, customEnd);
+    if (!query) return;
+    if (!silent) setChartLoading(true);
+    api.get(`/ecommerce/seller/analytics/${query}`)
+      .then(res => {
+        setChartMonthly(res.data.monthly);
+        setLastLiveSync(new Date());
+      })
+      .catch(() => {})
+      .finally(() => { if (!silent) setChartLoading(false); });
+  }, [buildRangeQuery]);
 
   useEffect(() => {
     if (analytics && chartMonthly === null) setChartMonthly(analytics.monthly);
+    if (analytics?.summary) {
+      const curRev = Number(analytics.summary.total_revenue || 0);
+      const curOrd = Number(analytics.summary.total_orders || 0);
+      if (prevLiveMetricsRef.current.revenue === null) {
+        prevLiveMetricsRef.current = { revenue: curRev, orders: curOrd };
+      }
+    }
   }, [analytics, chartMonthly]);
+
+  // Silent live-trading polling every 8 seconds while viewing Dashboard or Sales Analytics
+  useEffect(() => {
+    if (!liveChartEnabled || (activeTab !== 'analytics' && activeTab !== 'overview')) return;
+    const poll = async () => {
+      try {
+        const res = await api.get('/ecommerce/seller/analytics/');
+        const next = res.data;
+        if (next?.summary) {
+          const nextRev = Number(next.summary.total_revenue || 0);
+          const nextOrd = Number(next.summary.total_orders || 0);
+          const prevRev = prevLiveMetricsRef.current.revenue;
+          const prevOrd = prevLiveMetricsRef.current.orders;
+          if (prevRev !== null && (nextRev > prevRev || nextOrd > prevOrd)) {
+            const diff = Math.max(0, nextRev - prevRev);
+            setLiveSaleDelta({ amount: diff, orders: Math.max(0, nextOrd - (prevOrd || 0)) });
+            setTimeout(() => setLiveSaleDelta(null), 8000);
+          }
+          prevLiveMetricsRef.current = { revenue: nextRev, orders: nextOrd };
+        }
+        setAnalytics(next);
+        setLastLiveSync(new Date());
+        if (chartRange === '6m') {
+          setChartMonthly(next.monthly);
+        } else {
+          fetchChartRange(chartRange, chartCustomStart, chartCustomEnd, true);
+        }
+      } catch {
+        // silent live poll failure should never disturb the seller
+      }
+    };
+    const interval = setInterval(poll, 8000);
+    return () => clearInterval(interval);
+  }, [liveChartEnabled, activeTab, chartRange, chartCustomStart, chartCustomEnd, fetchChartRange]);
 
   useEffect(() => {
     if (activeTab !== 'analytics' && activeTab !== 'overview') return;
@@ -380,19 +441,100 @@ const SellerDashboard = () => {
     URL.revokeObjectURL(url);
   }, [chartMonthly, analytics, chartRange, chartCustomStart, chartCustomEnd, user]);
 
-  const renderRevenueChart = (gradientId) => (
-    <div className="bg-white dark:bg-gray-800 rounded-2xl border border-slate-200/80 dark:border-gray-700 shadow-xs p-5 h-full flex flex-col justify-between">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-        <h3 className="text-[15px] font-extrabold text-[#0C2538] dark:text-white">Sales Overview</h3>
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-gray-500 dark:text-gray-400">
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-orange-500" /> Fulfilled</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-gray-400" /> Cancelled</span>
+  const renderRevenueChart = (gradientId) => {
+    const series = chartMonthly || analytics?.monthly || [];
+    const periodRevenue = series.reduce((s, r) => s + Number(r.revenue || 0), 0);
+    const periodUnits = series.reduce((s, r) => s + Number(r.units || 0), 0);
+    const maxRev = series.reduce((m, r) => Math.max(m, Number(r.revenue || 0)), 0);
+    const avgRev = series.length > 0 ? Math.round(periodRevenue / series.length) : 0;
+    const lastIdx = series.length - 1;
+    const lastRev = lastIdx >= 0 ? Number(series[lastIdx]?.revenue || 0) : 0;
+    const prevRev = lastIdx >= 1 ? Number(series[lastIdx - 1]?.revenue || 0) : 0;
+    const momentumUp = lastRev >= prevRev;
+
+    const renderLiveBeaconDot = (dotProps) => {
+      const { cx, cy, index } = dotProps;
+      if (index !== lastIdx || cx == null || cy == null) return null;
+      return (
+        <g key={`live-dot-${index}`}>
+          <circle cx={cx} cy={cy} r={10} fill="#1B6B6B" fillOpacity="0.18">
+            <animate attributeName="r" from="5" to="14" dur="1.8s" repeatCount="indefinite" />
+            <animate attributeName="fill-opacity" from="0.38" to="0" dur="1.8s" repeatCount="indefinite" />
+          </circle>
+          <circle cx={cx} cy={cy} r={4.5} fill="#1B6B6B" stroke="#FFFFFF" strokeWidth={2} />
+        </g>
+      );
+    };
+
+    return (
+    <div className="bg-white dark:bg-gray-800 rounded-2xl border border-slate-200/80 dark:border-gray-700 shadow-xs p-5 h-full flex flex-col justify-between overflow-hidden relative">
+      {/* Subtle live top accent bar */}
+      <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-[#1B6B6B] via-[#2DD4BF] to-[#F26B3A] opacity-80" />
+
+      {/* Live Fintech Ticker Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+        <div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="text-[15px] font-extrabold text-[#0C2538] dark:text-white tracking-tight">Sales Overview</h3>
+            <button
+              type="button"
+              onClick={() => setLiveChartEnabled(v => !v)}
+              title={liveChartEnabled ? 'Live auto-refresh every 8s (click to pause)' : 'Live paused (click to resume)'}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider transition-colors ${
+                liveChartEnabled
+                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/90 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'bg-slate-100 text-slate-500 ring-1 ring-slate-200'
+              }`}
+            >
+              <span className="relative flex h-2 w-2">
+                {liveChartEnabled && (
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                )}
+                <span className={`relative inline-flex rounded-full h-2 w-2 ${liveChartEnabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+              </span>
+              {liveChartEnabled ? 'Live' : 'Paused'}
+            </button>
+            {liveSaleDelta && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFF3EE] text-[#F26B3A] ring-1 ring-orange-200 text-[10.5px] font-extrabold animate-bounce">
+                +₹{Number(liveSaleDelta.amount || 0).toLocaleString('en-IN')} New Sale!
+              </span>
+            )}
+          </div>
+
+          {/* Live Ticker Metrics Strip */}
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 mt-1.5">
+            <span className="text-2xl font-black text-[#0C2538] dark:text-white tracking-tight">
+              ₹{periodRevenue.toLocaleString('en-IN')}
+            </span>
+            <span className={`inline-flex items-center gap-0.5 text-[11px] font-bold px-1.5 py-0.5 rounded-md ${
+              momentumUp ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+            }`}>
+              {momentumUp ? '▲' : '●'} {periodUnits} units
+            </span>
+            <span className="text-[10.5px] font-medium text-slate-400 hidden sm:inline">
+              Peak <strong className="text-slate-600 dark:text-gray-300">₹{maxRev.toLocaleString('en-IN')}</strong>
+            </span>
+            <span className="text-[10.5px] font-medium text-slate-400 hidden sm:inline">
+              Avg <strong className="text-slate-600 dark:text-gray-300">₹{avgRev.toLocaleString('en-IN')}</strong>
+            </span>
+            <span className="text-[10px] text-slate-400">
+              Synced {lastLiveSync.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            </span>
+          </div>
+        </div>
+
+        {/* Right Controls: Legend + Range Dropdown + Download */}
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-gray-500 dark:text-gray-400">
+          <div className="hidden md:flex items-center gap-3 mr-1">
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#1B6B6B]" /> Fulfilled</span>
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-0.5 bg-[#F26B3A] rounded-full" /> Cancelled</span>
+          </div>
           <div className="relative">
             <select
               value={chartRange}
               onChange={(e) => setChartRange(e.target.value)}
               aria-label="Filter revenue date range"
-              className="appearance-none pl-3 pr-7 py-1.5 rounded-lg bg-slate-100 dark:bg-gray-700 text-[#0C2538] dark:text-gray-200 text-[11px] font-bold hover:bg-slate-200/80 dark:hover:bg-gray-600 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/30"
+              className="appearance-none pl-3 pr-7 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 text-[#0C2538] dark:text-gray-200 text-[11px] font-bold hover:bg-slate-200/80 dark:hover:bg-gray-600 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/30"
             >
               <option value="1d">Last 1D</option>
               <option value="7d">Last 7D</option>
@@ -406,7 +548,7 @@ const SellerDashboard = () => {
           <button
             onClick={handleDownloadAnalytics}
             disabled={!analytics}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-gray-700 text-[#0C2538] dark:text-gray-200 font-bold hover:bg-slate-200/80 dark:hover:bg-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 text-[#0C2538] dark:text-gray-200 font-bold hover:bg-slate-200/80 dark:hover:bg-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             title="Download analytics for this range"
           >
             <Download className="w-3.5 h-3.5" /> Download
@@ -423,7 +565,7 @@ const SellerDashboard = () => {
               value={chartCustomStart}
               max={chartCustomEnd || undefined}
               onChange={(e) => setChartCustomStart(e.target.value)}
-              className="pl-6 pr-2 py-1.5 rounded-lg text-[11px] font-semibold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 focus:outline-none focus:ring-1 focus:ring-orange-500"
+              className="pl-6 pr-2 py-1.5 rounded-lg text-[11px] font-semibold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 focus:outline-none focus:ring-1 focus:ring-[#1B6B6B]"
             />
           </div>
           <span className="text-[11px] text-gray-400">to</span>
@@ -435,38 +577,101 @@ const SellerDashboard = () => {
               min={chartCustomStart || undefined}
               max={new Date().toISOString().slice(0, 10)}
               onChange={(e) => setChartCustomEnd(e.target.value)}
-              className="pl-6 pr-2 py-1.5 rounded-lg text-[11px] font-semibold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 focus:outline-none focus:ring-1 focus:ring-orange-500"
+              className="pl-6 pr-2 py-1.5 rounded-lg text-[11px] font-semibold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-600 focus:outline-none focus:ring-1 focus:ring-[#1B6B6B]"
             />
           </div>
         </div>
       )}
 
-      <div className="bg-[#FFFDF9] dark:bg-gray-900/40 rounded-xl p-3 relative">
+      {/* Luminous Light-Mode Trading Terminal Chart Canvas */}
+      <div className="rounded-xl border border-[#E2EEF2] dark:border-gray-700 bg-gradient-to-b from-[#FAFDFF] via-white to-[#F4FAFC] dark:from-gray-900/60 dark:to-gray-900/30 p-3 relative overflow-hidden">
         {chartLoading && (
-          <div className="absolute inset-0 bg-white/60 dark:bg-gray-900/60 flex items-center justify-center rounded-xl z-10">
-            <div className="w-5 h-5 border-2 border-gray-300 border-t-orange-500 rounded-full animate-spin" />
+          <div className="absolute inset-0 bg-white/65 dark:bg-gray-900/60 flex items-center justify-center rounded-xl z-10">
+            <div className="w-5 h-5 border-2 border-slate-200 border-t-[#1B6B6B] rounded-full animate-spin" />
           </div>
         )}
-        <ResponsiveContainer width="100%" height={240}>
-          <ComposedChart data={chartMonthly || analytics.monthly}>
+        <ResponsiveContainer width="100%" height={245}>
+          <ComposedChart data={series} margin={{ top: 10, right: 8, left: 8, bottom: 0 }}>
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#ea580c" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#ea580c" stopOpacity={0} />
+                <stop offset="0%" stopColor="#1B6B6B" stopOpacity={0.28} />
+                <stop offset="65%" stopColor="#2DD4BF" stopOpacity={0.09} />
+                <stop offset="100%" stopColor="#1B6B6B" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-            <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#9ca3af" axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11 }} stroke="#9ca3af" axisLine={false} tickLine={false} />
-            <Tooltip content={<RevenueChartTooltip />} cursor={{ stroke: '#ea580c', strokeWidth: 1, strokeDasharray: '4 4' }} />
-            <Bar dataKey="units" barSize={10} fill="#e5e7eb" radius={[2, 2, 0, 0]} />
-            <Area type="monotone" dataKey="revenue" stroke="#ea580c" strokeWidth={2} fill={`url(#${gradientId})`} dot={false} activeDot={{ r: 4, fill: '#ea580c', strokeWidth: 2, stroke: '#fff' }} />
-            <Line type="monotone" dataKey="cancelled_revenue" stroke="#9ca3af" strokeWidth={2} dot={false} activeDot={{ r: 4, fill: '#9ca3af', strokeWidth: 2, stroke: '#fff' }} />
+            <CartesianGrid strokeDasharray="3 3" stroke="#E2EEF2" vertical={true} horizontal={true} />
+            <XAxis
+              dataKey="month"
+              tick={{ fontSize: 10.5, fill: '#64748B', fontWeight: 600 }}
+              stroke="#CBD5E1"
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis
+              yAxisId="rev"
+              orientation="right"
+              tick={{ fontSize: 10.5, fill: '#64748B', fontWeight: 600 }}
+              tickFormatter={(v) => v >= 1000 ? `₹${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : `₹${v}`}
+              stroke="#CBD5E1"
+              axisLine={false}
+              tickLine={false}
+              width={48}
+            />
+            <YAxis yAxisId="vol" hide domain={[0, (dataMax) => Math.max(4, (dataMax || 1) * 4)]} />
+            <Tooltip
+              content={<RevenueChartTooltip />}
+              cursor={{ stroke: '#1B6B6B', strokeWidth: 1.25, strokeDasharray: '3 3' }}
+            />
+            {avgRev > 0 && (
+              <ReferenceLine
+                yAxisId="rev"
+                y={avgRev}
+                stroke="#1B6B6B"
+                strokeOpacity={0.35}
+                strokeDasharray="4 4"
+                label={{ value: `Avg ₹${avgRev.toLocaleString('en-IN')}`, position: 'insideTopLeft', fill: '#135562', fontSize: 10, fontWeight: 700 }}
+              />
+            )}
+            <Bar
+              yAxisId="vol"
+              dataKey="units"
+              barSize={14}
+              fill="#1B6B6B"
+              fillOpacity={0.14}
+              radius={[4, 4, 0, 0]}
+              isAnimationActive={true}
+              animationDuration={650}
+            />
+            <Area
+              yAxisId="rev"
+              type="monotone"
+              dataKey="revenue"
+              stroke="#1B6B6B"
+              strokeWidth={2.5}
+              fill={`url(#${gradientId})`}
+              dot={renderLiveBeaconDot}
+              activeDot={{ r: 5.5, fill: '#1B6B6B', strokeWidth: 2.5, stroke: '#FFFFFF' }}
+              isAnimationActive={true}
+              animationDuration={750}
+            />
+            <Line
+              yAxisId="rev"
+              type="monotone"
+              dataKey="cancelled_revenue"
+              stroke="#F26B3A"
+              strokeWidth={1.8}
+              strokeDasharray="4 3"
+              dot={false}
+              activeDot={{ r: 4, fill: '#F26B3A', strokeWidth: 2, stroke: '#FFFFFF' }}
+              isAnimationActive={true}
+              animationDuration={750}
+            />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
     </div>
-  );
+    );
+  };
 
   const fetchEarnings = useCallback(() => {
     setEarningsLoading(true);
@@ -806,6 +1011,96 @@ const SellerDashboard = () => {
     URL.revokeObjectURL(url);
   };
 
+  // Customer Reviews UX helpers (stats, star filter, product filter, search, sort, CSV export)
+  const [reviewSearch, setReviewSearch] = useState('');
+  const [reviewStarFilter, setReviewStarFilter] = useState('all'); // 'all' | 'positive' | 'attention' | '5' | '4' | '3' | '2' | '1'
+  const [reviewProductFilter, setReviewProductFilter] = useState('all'); // 'all' | 'store' | '<product_id>'
+  const [reviewSort, setReviewSort] = useState('newest');
+
+  const reviewProductOptions = useMemo(() => {
+    const map = new Map();
+    products.forEach((p) => {
+      map.set(String(p.id), p.name);
+    });
+    (Array.isArray(reviews) ? reviews : []).forEach((r) => {
+      if (r.product_id && r.product_name && !map.has(String(r.product_id))) {
+        map.set(String(r.product_id), r.product_name);
+      }
+    });
+    return Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [products, reviews]);
+
+  const reviewStats = useMemo(() => {
+    const list = Array.isArray(reviews) ? reviews : [];
+    const total = list.length;
+    const dist = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    let sum = 0;
+    list.forEach((r) => {
+      const val = Math.min(5, Math.max(1, Math.round(Number(r.rating || 0))));
+      if (dist[val] !== undefined) dist[val] += 1;
+      sum += Number(r.rating || 0);
+    });
+    const positive = dist[5] + dist[4];
+    const attention = dist[3] + dist[2] + dist[1];
+    const avg = total > 0 ? (sum / total).toFixed(1) : '—';
+    const positivePct = total > 0 ? Math.round((positive / total) * 100) : 0;
+    return { total, dist, positive, attention, avg, positivePct };
+  }, [reviews]);
+
+  const filteredReviews = useMemo(() => {
+    const list = Array.isArray(reviews) ? reviews : [];
+    const q = reviewSearch.trim().toLowerCase();
+    const matched = list.filter((r) => {
+      const rating = Math.round(Number(r.rating || 0));
+      if (reviewStarFilter === 'positive' && rating < 4) return false;
+      if (reviewStarFilter === 'attention' && rating >= 4) return false;
+      if (['5', '4', '3', '2', '1'].includes(reviewStarFilter) && rating !== Number(reviewStarFilter)) return false;
+      if (reviewProductFilter === 'store' && r.review_type !== 'store') return false;
+      if (reviewProductFilter !== 'all' && reviewProductFilter !== 'store' && String(r.product_id || '') !== reviewProductFilter) return false;
+      if (q) {
+        const hit =
+          String(r.buyer_username || '').toLowerCase().includes(q) ||
+          String(r.comment || '').toLowerCase().includes(q) ||
+          String(r.product_name || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+    return [...matched].sort((a, b) => {
+      if (reviewSort === 'highest') return Number(b.rating || 0) - Number(a.rating || 0);
+      if (reviewSort === 'lowest') return Number(a.rating || 0) - Number(b.rating || 0);
+      if (reviewSort === 'product_asc') return String(a.product_name || 'Store Review').localeCompare(String(b.product_name || 'Store Review'));
+      if (reviewSort === 'product_desc') return String(b.product_name || 'Store Review').localeCompare(String(a.product_name || 'Store Review'));
+      return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+    });
+  }, [reviews, reviewSearch, reviewStarFilter, reviewProductFilter, reviewSort]);
+
+  const exportReviewsCsv = (rows) => {
+    if (!rows?.length) {
+      toast.error('No reviews to export');
+      return;
+    }
+    const header = ['Review ID', 'Product', 'Buyer', 'Rating', 'Comment', 'Date'];
+    const lines = rows.map(r => [
+      r.id,
+      `"${String(r.product_name || 'Store Review').replace(/"/g, '""')}"`,
+      `"${String(r.buyer_username || 'Buyer').replace(/"/g, '""')}"`,
+      r.rating,
+      `"${String(r.comment || '').replace(/"/g, '""')}"`,
+      r.created_at ? new Date(r.created_at).toLocaleDateString('en-IN') : '',
+    ].join(','));
+    const csv = [header.join(','), ...lines].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `collabo-reviews-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const filteredOrders = useMemo(() => {
     const list = orders?.results || [];
     const q = orderSearch.trim().toLowerCase();
@@ -1015,14 +1310,15 @@ const SellerDashboard = () => {
     const rest = location.pathname.replace(/^\/dashboard\/?/, '');
     const segments = rest.split('/').filter(Boolean);
     if (segments[0] === 'products' && segments[1] === 'new') {
-      setActiveTab('products');
+      setActiveTabState('products');
       if (!showAddForm || editingProduct) activateAddForm();
     } else if (segments[0] === 'products' && segments[1] === 'edit' && segments[2]) {
-      setActiveTab('products');
+      setActiveTabState('products');
       const product = products.find(p => String(p.id) === segments[2]);
       if (product && editingProduct?.id !== product.id) activateEditForm(product);
-    } else if (showAddForm) {
-      setShowAddForm(false);
+    } else {
+      setActiveTabState(getTabFromPath(location.pathname));
+      if (showAddForm) setShowAddForm(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, products]);
@@ -1187,7 +1483,7 @@ const SellerDashboard = () => {
       }
       resetForm();
       setShowAddForm(false);
-      navigate('/dashboard');
+      navigate('/dashboard/products');
       fetchProducts();
     } catch (err) {
       const data = err.response?.data;
@@ -1273,12 +1569,12 @@ const SellerDashboard = () => {
   }, [products, orders, reviews]);
 
   return (
-    <div className={`min-h-screen bg-[#F5F8F7] dark:bg-gray-900 ${showAddForm ? 'p-3 sm:p-5' : ''}`}>
+    <div className={`min-h-[calc(100vh-49px)] bg-[#F5F8F7] dark:bg-gray-900 ${showAddForm ? 'p-3 sm:p-5' : ''}`}>
       {!showAddForm && (
       <>
-      <div className="flex flex-col lg:flex-row items-stretch min-h-[calc(100vh-57px)]">
-        {/* Dark Collabo Teal Sidebar — flush to left edge & sticky below top navbar */}
-        <aside className="w-full lg:w-[192px] shrink-0 bg-[#0B353B] text-white px-2.5 py-4 flex flex-col justify-between lg:sticky lg:top-[57px] lg:self-start lg:h-[calc(100vh-57px)] lg:overflow-y-auto z-30">
+      <div className="flex flex-col lg:flex-row items-stretch min-h-[calc(100vh-49px)]">
+        {/* Dark Collabo Teal Sidebar — flush to left edge & touching h-12 (48px) navbar bottom */}
+        <aside className="w-full lg:w-[192px] shrink-0 bg-[#0B353B] text-white px-2.5 py-4 flex flex-col justify-between lg:sticky lg:top-[49px] lg:self-start lg:h-[calc(100vh-49px)] lg:-mt-[1px] lg:overflow-y-auto z-30">
           <div>
             {/* Store Identity Header inside Sidebar */}
             <div className="flex items-center gap-2.5 pb-3.5 mb-3.5 px-1 border-b border-white/10">
@@ -1394,6 +1690,16 @@ const SellerDashboard = () => {
               {activeTab === 'payouts' && (
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Track your earnings, withdraw available balance, and review settlement history
+                </p>
+              )}
+              {activeTab === 'reviews' && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Monitor buyer ratings, read verified feedback, and track store satisfaction
+                </p>
+              )}
+              {activeTab === 'analytics' && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Track revenue trends, average order value, best-selling products, and fulfillment performance
                 </p>
               )}
             </div>
@@ -3023,37 +3329,319 @@ const SellerDashboard = () => {
       )}
 
       {activeTab === 'reviews' && (
-        <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
-            <h3 className="text-sm font-bold text-gray-900 dark:text-white">Customer Reviews</h3>
-          </div>
-          {reviewsLoading ? (
-            <div className="flex justify-center py-12">
-              <div className="w-6 h-6 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
-            </div>
-          ) : !reviews?.length ? (
-            <div className="text-center py-14">
-              <Star className="w-14 h-14 text-gray-300 dark:text-gray-600 mx-auto mb-3" />
-              <p className="text-sm text-gray-500 dark:text-gray-400">No reviews yet</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-gray-100 dark:divide-gray-700">
-              {reviews.map(r => (
-                <div key={r.id} className="px-5 py-3.5">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-semibold text-gray-900 dark:text-white">{r.buyer_username}</p>
-                    <div className="flex items-center gap-0.5">
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <Star key={i} className={`w-3.5 h-3.5 ${i < r.rating ? 'fill-amber-400 text-amber-400' : 'text-gray-200 dark:text-gray-600'}`} />
-                      ))}
-                    </div>
-                  </div>
-                  {r.comment && <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{r.comment}</p>}
-                  <p className="text-[10px] text-gray-400 mt-1">{new Date(r.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+        <div className="space-y-4">
+          {/* Compact 4-Card Rating Summary Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {[
+              {
+                label: 'AVERAGE RATING',
+                value: reviewStats.avg === '—' ? '—' : `${reviewStats.avg} ★`,
+                subLeft: 'Out of 5.0',
+                subLeftColor: 'text-[#F26B3A] dark:text-orange-400',
+                subRight: 'Store score',
+                target: 'all',
+                icon: Star,
+              },
+              {
+                label: 'TOTAL REVIEWS',
+                value: reviewStats.total.toLocaleString('en-IN'),
+                subLeft: 'Verified buyers',
+                subLeftColor: 'text-[#1B6B6B] dark:text-teal-400',
+                subRight: 'All time',
+                target: 'all',
+                icon: ClipboardList,
+              },
+              {
+                label: 'POSITIVE (4–5 ★)',
+                value: reviewStats.positive,
+                subLeft: `${reviewStats.positivePct}% positive rate`,
+                subLeftColor: 'text-emerald-600 dark:text-emerald-400',
+                subRight: 'Happy buyers',
+                target: 'positive',
+                icon: CheckCircle2,
+              },
+              {
+                label: 'NEEDS ATTENTION',
+                value: reviewStats.attention,
+                subLeft: '1–3 star feedback',
+                subLeftColor: 'text-amber-600 dark:text-amber-400',
+                subRight: 'Follow up',
+                target: 'attention',
+                icon: AlertCircle,
+              },
+            ].map((card) => (
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => setReviewStarFilter(card.target)}
+                className={`text-left bg-white dark:bg-gray-800 rounded-xl border px-3.5 py-2.5 shadow-xs hover:shadow-sm transition-all ${
+                  reviewStarFilter === card.target && card.target !== 'all'
+                    ? 'border-[#1B6B6B] ring-2 ring-[#1B6B6B]/20'
+                    : 'border-slate-200/80 dark:border-gray-700'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                  <card.icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[10px] font-bold tracking-wider uppercase">{card.label}</span>
                 </div>
-              ))}
+                <p className="text-xl font-extrabold text-[#0C2538] dark:text-white leading-tight mt-1">{card.value}</p>
+                <div className="flex items-center justify-between gap-2 mt-1.5 pt-1.5 border-t border-slate-100 dark:border-gray-700/70 text-[10px]">
+                  <span className={`font-semibold truncate ${card.subLeftColor}`}>{card.subLeft}</span>
+                  <span className="text-slate-400 font-medium shrink-0">{card.subRight}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {/* Row 2: Rating Distribution (4 cols) + Customer Reviews Feed (8 cols) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Rating Breakdown Card */}
+            <div className="lg:col-span-4 bg-white dark:bg-gray-800 rounded-2xl border border-slate-200/80 dark:border-gray-700 shadow-xs p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[15px] font-extrabold text-[#0C2538] dark:text-white">Rating Breakdown</h3>
+                {reviewStarFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setReviewStarFilter('all')}
+                    className="text-[11px] font-bold text-[#F26B3A] hover:underline"
+                  >
+                    Clear filter
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3 p-3 rounded-xl bg-[#F4FAFC] dark:bg-teal-950/30 border border-[#CBEBE8]/70 dark:border-teal-800/60">
+                <div className="text-3xl font-extrabold text-[#0C2538] dark:text-white leading-none">
+                  {reviewStats.avg}
+                </div>
+                <div>
+                  <div className="flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <Star
+                        key={i}
+                        className={`w-3.5 h-3.5 ${
+                          reviewStats.total > 0 && i <= Math.round(Number(reviewStats.avg))
+                            ? 'fill-[#F26B3A] text-[#F26B3A]'
+                            : 'text-slate-300 dark:text-gray-600'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Based on {reviewStats.total} review{reviewStats.total === 1 ? '' : 's'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Interactive Star Bars */}
+              <div className="space-y-2">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const count = reviewStats.dist[star] || 0;
+                  const pct = reviewStats.total > 0 ? Math.round((count / reviewStats.total) * 100) : 0;
+                  const active = reviewStarFilter === String(star);
+                  return (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setReviewStarFilter(active ? 'all' : String(star))}
+                      className={`w-full flex items-center gap-2.5 px-2 py-1 rounded-lg text-xs transition-colors ${
+                        active ? 'bg-[#EAF5F5] dark:bg-teal-950/50' : 'hover:bg-slate-50 dark:hover:bg-gray-700/40'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-0.5 w-8 font-bold text-[#0C2538] dark:text-white shrink-0">
+                        {star} <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                      </span>
+                      <div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-gray-700 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#1B6B6B] transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="w-12 text-right text-[11px] font-semibold text-slate-500 shrink-0">
+                        {count} ({pct}%)
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Seller Tips Box */}
+              <div className="pt-3 border-t border-slate-100 dark:border-gray-700 space-y-2">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">How to earn 5★ reviews</p>
+                <ul className="space-y-1.5 text-[11.5px] text-slate-600 dark:text-slate-300">
+                  <li className="flex items-start gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#1B6B6B] mt-1.5 shrink-0" /> Dispatch orders promptly &amp; pack securely</li>
+                  <li className="flex items-start gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#F26B3A] mt-1.5 shrink-0" /> Keep product photos and specs accurate</li>
+                  <li className="flex items-start gap-2"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5 shrink-0" /> Keep stock updated to avoid cancellations</li>
+                </ul>
+              </div>
             </div>
-          )}
+
+            {/* Reviews List Card */}
+            <div className="lg:col-span-8 bg-white dark:bg-gray-800 rounded-2xl border border-slate-200/80 dark:border-gray-700 shadow-xs overflow-hidden">
+              {/* Toolbar */}
+              <div className="px-4 py-3 border-b border-slate-100 dark:border-gray-700 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+                <div className="relative flex-1 min-w-[180px] max-w-xs">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={reviewSearch}
+                    onChange={(e) => setReviewSearch(e.target.value)}
+                    placeholder="Search buyer, product, or comment..."
+                    className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-gray-700 bg-slate-50/70 dark:bg-gray-900 text-[#0C2538] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/20 focus:border-[#1B6B6B]"
+                  />
+                  {reviewSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setReviewSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <select
+                    value={reviewProductFilter}
+                    onChange={(e) => setReviewProductFilter(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[#0C2538] dark:text-white max-w-[190px] truncate focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/20"
+                  >
+                    <option value="all">All Products</option>
+                    <option value="store">Store Reviews Only</option>
+                    {reviewProductOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>{opt.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={reviewSort}
+                    onChange={(e) => setReviewSort(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[#0C2538] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/20"
+                  >
+                    <option value="newest">Sort: Newest First</option>
+                    <option value="highest">Sort: Highest Rated</option>
+                    <option value="lowest">Sort: Lowest Rated</option>
+                    <option value="product_asc">Sort: Product (A–Z)</option>
+                    <option value="product_desc">Sort: Product (Z–A)</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => exportReviewsCsv(filteredReviews)}
+                    disabled={!filteredReviews.length}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 text-[#0C2538] dark:text-gray-200 hover:bg-slate-200/80 dark:hover:bg-gray-600 text-xs font-bold transition-colors disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export CSV
+                  </button>
+                </div>
+              </div>
+
+              {reviewsLoading ? (
+                <div className="flex justify-center py-14">
+                  <div className="w-6 h-6 border-2 border-slate-200 border-t-[#1B6B6B] rounded-full animate-spin" />
+                </div>
+              ) : !filteredReviews.length ? (
+                <div className="text-center py-14 px-6">
+                  <div className="w-14 h-14 rounded-2xl bg-[#FFF3EE] dark:bg-orange-950/40 flex items-center justify-center mx-auto mb-3.5">
+                    <Star className="w-6 h-6 text-[#F26B3A]" />
+                  </div>
+                  <p className="text-sm font-extrabold text-[#0C2538] dark:text-white">
+                    {reviewStats.total === 0 ? 'No customer reviews yet' : 'No reviews match this filter'}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto leading-relaxed">
+                    {reviewStats.total === 0
+                      ? 'Once buyers receive their delivered orders and rate your products or store, their verified reviews will appear here.'
+                      : 'Try clearing your search or selecting a different product or star rating filter.'}
+                  </p>
+                  <div className="mt-4">
+                    {reviewStats.total === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('orders')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B353B] hover:bg-[#135562] text-white text-xs font-bold transition-colors"
+                      >
+                        <ClipboardList className="w-3.5 h-3.5" /> View Delivered Orders
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => { setReviewSearch(''); setReviewStarFilter('all'); setReviewProductFilter('all'); }}
+                        className="text-xs font-bold text-[#1B6B6B] hover:underline"
+                      >
+                        Reset filters
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-gray-700">
+                  {filteredReviews.map(r => {
+                    const initial = (r.buyer_username || 'B').charAt(0).toUpperCase();
+                    const ratingNum = Number(r.rating || 0);
+                    return (
+                      <div key={r.id} className="px-5 py-4 hover:bg-[#F4FAFC]/50 dark:hover:bg-gray-900/30 transition-colors">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-full bg-[#0B353B] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                              {initial}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="text-sm font-bold text-[#0C2538] dark:text-white truncate">{r.buyer_username || 'Verified Buyer'}</p>
+                                {r.review_type === 'store' ? (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EAF5F5] text-[#135562] ring-1 ring-[#CBEBE8]">
+                                    <Store className="w-2.5 h-2.5" /> Store Review
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
+                                    <CheckCircle2 className="w-2.5 h-2.5" /> Product Review
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-400 mt-0.5">
+                                {r.created_at ? new Date(r.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-0.5">
+                              {Array.from({ length: 5 }).map((_, i) => (
+                                <Star key={i} className={`w-3.5 h-3.5 ${i < ratingNum ? 'fill-amber-400 text-amber-400' : 'text-slate-200 dark:text-gray-600'}`} />
+                              ))}
+                            </div>
+                            <span className="text-xs font-extrabold text-[#0C2538] dark:text-white ml-1">{ratingNum.toFixed(1)}</span>
+                          </div>
+                        </div>
+
+                        {/* Product badge for product-level reviews */}
+                        {r.product_name && (
+                          <div className="mt-2.5 ml-12 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-gray-900/60 border border-slate-200/70 dark:border-gray-700 max-w-full">
+                            {r.product_image && (
+                              <img src={r.product_image} alt={r.product_name} className="w-6 h-6 rounded-md object-cover shrink-0" />
+                            )}
+                            <span className="text-[11px] font-semibold text-[#0C2538] dark:text-gray-200 truncate">
+                              {r.product_name}
+                            </span>
+                          </div>
+                        )}
+
+                        {r.comment ? (
+                          <p className="text-xs text-slate-600 dark:text-slate-300 mt-2.5 leading-relaxed pl-12">
+                            {r.comment}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] italic text-slate-400 mt-2 pl-12">No written comment provided.</p>
+                        )}
+
+                        {r.image && (
+                          <div className="mt-2.5 pl-12">
+                            <img src={r.image} alt="Buyer attachment" className="w-16 h-16 rounded-lg object-cover border border-slate-200 dark:border-gray-700" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -3063,93 +3651,278 @@ const SellerDashboard = () => {
         <div className="space-y-4">
           {analyticsLoading ? (
             <div className="flex justify-center py-12">
-              <div className="w-6 h-6 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
+              <div className="w-6 h-6 border-2 border-slate-200 border-t-[#1B6B6B] rounded-full animate-spin" />
             </div>
           ) : !analytics ? (
-            <div className="text-center py-14 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
-              <p className="text-sm text-gray-500 dark:text-gray-400">Couldn't load analytics right now</p>
-              <button onClick={fetchAnalytics} className="mt-3 text-xs font-semibold text-orange-600 hover:underline">Retry</button>
+            <div className="text-center py-14 bg-white dark:bg-gray-800 rounded-2xl border border-slate-200/80 dark:border-gray-700">
+              <p className="text-sm font-semibold text-[#0C2538] dark:text-white">Couldn't load analytics right now</p>
+              <button onClick={fetchAnalytics} className="mt-3 text-xs font-bold text-[#F26B3A] hover:underline">Retry</button>
             </div>
-          ) : (
+          ) : (() => {
+            const totalRev = Number(analytics.summary?.total_revenue || 0);
+            const totalUnits = Number(analytics.summary?.total_units_sold || 0);
+            const totalOrd = Number(analytics.summary?.total_orders || 0);
+            const totalStk = Number(analytics.summary?.total_stock || 0);
+            const avgOrderVal = totalOrd > 0 ? Math.round(totalRev / totalOrd) : 0;
+            const unitsPerOrder = totalOrd > 0 ? (totalUnits / totalOrd).toFixed(1) : '0';
+            const sellingProductsCount = (analytics.products || []).filter(p => Number(p.units_sold || 0) > 0).length;
+
+            const series = chartMonthly || analytics.monthly || [];
+            const periodFulfilled = series.reduce((s, r) => s + Number(r.revenue || 0), 0);
+            const periodCancelled = series.reduce((s, r) => s + Number(r.cancelled_revenue || 0), 0);
+            const periodUnits = series.reduce((s, r) => s + Number(r.units || 0), 0);
+            const periodTotal = periodFulfilled + periodCancelled;
+            const fulfillRate = periodTotal > 0 ? Math.round((periodFulfilled / periodTotal) * 100) : 100;
+            const peakPoint = series.reduce((best, r) => (Number(r.revenue || 0) > Number(best?.revenue || 0) ? r : best), null);
+            const topProduct = [...(analytics.products || [])].sort((a, b) => Number(b.revenue || 0) - Number(a.revenue || 0))[0];
+
+            return (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {/* Row 1: Compact 4-Card Sales KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {[
-                  { label: 'Total Revenue', value: `₹${analytics.summary.total_revenue.toLocaleString('en-IN')}`, icon: IndianRupee, card: 'bg-violet-100 dark:bg-violet-900/30', iconColor: 'text-violet-700 dark:text-violet-300' },
-                  { label: 'Units Sold', value: analytics.summary.total_units_sold, icon: ShoppingCart, card: 'bg-sky-100 dark:bg-sky-900/30', iconColor: 'text-sky-700 dark:text-sky-300' },
-                  { label: 'Orders', value: analytics.summary.total_orders, icon: Package, card: 'bg-orange-100 dark:bg-orange-900/30', iconColor: 'text-orange-700 dark:text-orange-300' },
-                  { label: 'Total Stock', value: analytics.summary.total_stock, icon: Boxes, card: 'bg-slate-200 dark:bg-slate-700/60', iconColor: 'text-slate-700 dark:text-slate-200' },
+                  {
+                    label: 'TOTAL REVENUE',
+                    value: `₹${totalRev.toLocaleString('en-IN')}`,
+                    subLeft: `Avg. ₹${avgOrderVal.toLocaleString('en-IN')} / order`,
+                    subLeftColor: 'text-emerald-600 dark:text-emerald-400',
+                    subRight: 'All time',
+                    icon: IndianRupee,
+                  },
+                  {
+                    label: 'UNITS SOLD',
+                    value: totalUnits.toLocaleString('en-IN'),
+                    subLeft: `${unitsPerOrder} units / order`,
+                    subLeftColor: 'text-[#1B6B6B] dark:text-teal-400',
+                    subRight: 'Fulfilled',
+                    icon: ShoppingCart,
+                  },
+                  {
+                    label: 'TOTAL ORDERS',
+                    value: totalOrd.toLocaleString('en-IN'),
+                    subLeft: `${sellingProductsCount} products sold`,
+                    subLeftColor: 'text-[#F26B3A] dark:text-orange-400',
+                    subRight: 'Store orders',
+                    icon: Package,
+                  },
+                  {
+                    label: 'TOTAL STOCK',
+                    value: totalStk.toLocaleString('en-IN'),
+                    subLeft: `${(analytics.products || []).length} tracked SKUs`,
+                    subLeftColor: 'text-slate-600 dark:text-slate-300',
+                    subRight: 'Inventory',
+                    icon: Boxes,
+                  },
                 ].map(s => (
-                  <div key={s.label} className={`rounded-2xl p-5 shadow-sm transition-all hover:shadow-md ${s.card}`}>
-                    <div className="flex items-start justify-between mb-4">
-                      <span className="text-[11px] font-bold text-gray-700/70 dark:text-gray-200/70 uppercase tracking-wide">{s.label}</span>
-                      <s.icon className={`w-4 h-4 shrink-0 ${s.iconColor}`} />
+                  <div key={s.label} className="bg-white dark:bg-gray-800 rounded-xl border border-slate-200/80 dark:border-gray-700 px-3.5 py-2.5 shadow-xs hover:shadow-sm transition-shadow">
+                    <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                      <s.icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-[10px] font-bold tracking-wider uppercase">{s.label}</span>
                     </div>
-                    <p className="text-2xl font-extrabold text-gray-900 dark:text-white leading-none">{s.value}</p>
+                    <p className="text-xl font-extrabold text-[#0C2538] dark:text-white leading-tight mt-1">{s.value}</p>
+                    <div className="flex items-center justify-between gap-2 mt-1.5 pt-1.5 border-t border-slate-100 dark:border-gray-700/70 text-[10px]">
+                      <span className={`font-semibold truncate ${s.subLeftColor}`}>{s.subLeft}</span>
+                      <span className="text-slate-400 font-medium shrink-0">{s.subRight}</span>
+                    </div>
                   </div>
                 ))}
               </div>
 
-              {renderRevenueChart('sellerRevenueFillAnalytics')}
-
-              <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-gray-100 dark:border-gray-700">
-                  <h3 className="text-sm font-bold text-gray-900 dark:text-white">Sales by Product</h3>
+              {/* Row 2: Sales Overview Chart (8 cols) + Period Highlights (4 cols) */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                <div className="lg:col-span-8">
+                  {renderRevenueChart('sellerRevenueFillAnalytics')}
                 </div>
-                {analytics.products.length === 0 ? (
-                  <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-10">No sales yet</p>
-                ) : (
-                  <>
-                    <div className="flex flex-col sm:flex-row gap-2 px-4 py-3 border-b border-gray-100 dark:border-gray-700">
-                      <div className="relative flex-1 min-w-[160px]">
-                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-                        <input
-                          type="text"
-                          value={salesSearch}
-                          onChange={(e) => setSalesSearch(e.target.value)}
-                          placeholder="Search products..."
-                          className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-orange-400"
-                        />
-                      </div>
-                      <select
-                        value={salesSortBy}
-                        onChange={(e) => setSalesSortBy(e.target.value)}
-                        className="px-2.5 py-1.5 text-xs rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-orange-400"
-                      >
-                        <option value="revenue">Sort: Revenue (high to low)</option>
-                        <option value="units_sold">Sort: Units sold (high to low)</option>
-                        <option value="stock">Sort: Stock (low to high)</option>
-                        <option value="name">Sort: Name (A-Z)</option>
-                      </select>
+
+                <div className="lg:col-span-4 bg-white dark:bg-gray-800 rounded-2xl border border-slate-200/80 dark:border-gray-700 shadow-xs p-5 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-[15px] font-extrabold text-[#0C2538] dark:text-white">Period Insights</h3>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#EAF5F5] text-[#135562]">
+                        {chartRange === 'custom' ? 'Custom' : chartRange.toUpperCase()}
+                      </span>
                     </div>
-                    {filteredSalesProducts.length === 0 ? (
-                      <p className="text-sm text-gray-500 dark:text-gray-400 text-center py-10">No products match your search</p>
-                    ) : (
-                      <div>
-                        <div className="hidden sm:flex items-center gap-3 px-5 py-2 text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider bg-gray-50/60 dark:bg-gray-900/30">
-                          <span className="w-10 shrink-0" />
-                          <span className="flex-1 min-w-0">Product</span>
-                          <span className="shrink-0 w-20 text-right">Units Sold</span>
-                          <span className="shrink-0 w-20 text-right">Stock</span>
-                          <span className="shrink-0 w-24 text-right">Revenue</span>
+
+                    {/* Fulfillment Rate Bar */}
+                    <div className="p-3 rounded-xl bg-[#F4FAFC] dark:bg-teal-950/30 border border-[#CBEBE8]/70 dark:border-teal-800/60 mb-3.5">
+                      <div className="flex items-center justify-between text-xs mb-1.5">
+                        <span className="font-semibold text-slate-600 dark:text-slate-300">Fulfillment Rate</span>
+                        <span className="font-extrabold text-[#135562] dark:text-teal-300">{fulfillRate}%</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-200/80 dark:bg-gray-700 overflow-hidden">
+                        <div className="h-full rounded-full bg-[#1B6B6B] transition-all" style={{ width: `${fulfillRate}%` }} />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-gray-700">
+                        <span className="text-slate-500">Fulfilled Sales</span>
+                        <span className="font-extrabold text-emerald-600">₹{periodFulfilled.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-gray-700">
+                        <span className="text-slate-500">Cancelled Sales</span>
+                        <span className="font-bold text-rose-600">₹{periodCancelled.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-gray-700">
+                        <span className="text-slate-500">Units in Range</span>
+                        <span className="font-bold text-[#0C2538] dark:text-white">{periodUnits} units</span>
+                      </div>
+                      <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-gray-700">
+                        <span className="text-slate-500">Best Period</span>
+                        <span className="font-bold text-[#0C2538] dark:text-white">
+                          {peakPoint && Number(peakPoint.revenue) > 0
+                            ? `${peakPoint.month} (₹${Number(peakPoint.revenue).toLocaleString('en-IN')})`
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {topProduct && Number(topProduct.revenue) > 0 && (
+                    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-gray-700">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Top Performing Product</p>
+                      <div className="flex items-center gap-2.5">
+                        <img src={topProduct.image} alt={topProduct.name} className="w-8 h-8 rounded-lg object-cover bg-slate-100 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[#0C2538] dark:text-white truncate">{topProduct.name}</p>
+                          <p className="text-[10.5px] font-semibold text-[#1B6B6B]">
+                            ₹{Number(topProduct.revenue).toLocaleString('en-IN')} · {topProduct.units_sold} sold
+                          </p>
                         </div>
-                        <div className="divide-y divide-gray-100 dark:divide-gray-700">
-                          {filteredSalesProducts.map(p => (
-                            <div key={p.id} className="flex items-center gap-3 px-5 py-3 hover:bg-gray-50/60 dark:hover:bg-gray-900/30 transition-colors">
-                              <img src={p.image} alt={p.name} className="w-10 h-10 rounded-lg object-cover bg-gray-100 dark:bg-gray-700 shrink-0" />
-                              <p className="text-sm font-medium text-gray-900 dark:text-white truncate flex-1 min-w-0">{p.name}</p>
-                              <p className="text-xs text-gray-500 dark:text-gray-400 shrink-0 w-20 text-right">{p.units_sold} sold</p>
-                              <p className="text-xs text-gray-500 dark:text-gray-400 shrink-0 w-20 text-right">{p.stock}</p>
-                              <p className="text-sm font-semibold text-gray-900 dark:text-white shrink-0 w-24 text-right">₹{p.revenue.toLocaleString('en-IN')}</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Row 3: Sales by Product Breakdown */}
+              <div className="bg-white dark:bg-gray-800 rounded-2xl border border-slate-200/80 dark:border-gray-700 shadow-xs overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-slate-100 dark:border-gray-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-[15px] font-extrabold text-[#0C2538] dark:text-white">Sales by Product</h3>
+                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-gray-700 text-slate-600 dark:text-gray-300">
+                      {filteredSalesProducts.length}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative min-w-[180px] flex-1 sm:flex-none">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={salesSearch}
+                        onChange={(e) => setSalesSearch(e.target.value)}
+                        placeholder="Search products..."
+                        className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-gray-700 bg-slate-50/70 dark:bg-gray-900 text-[#0C2538] dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/20 focus:border-[#1B6B6B]"
+                      />
+                      {salesSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setSalesSearch('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      value={salesSortBy}
+                      onChange={(e) => setSalesSortBy(e.target.value)}
+                      className="px-2.5 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[#0C2538] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/20"
+                    >
+                      <option value="revenue">Sort: Revenue (high to low)</option>
+                      <option value="units_sold">Sort: Units sold (high to low)</option>
+                      <option value="stock">Sort: Stock (low to high)</option>
+                      <option value="name">Sort: Name (A–Z)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {analytics.products.length === 0 ? (
+                  <p className="text-sm text-slate-400 text-center py-12">No sales data yet</p>
+                ) : filteredSalesProducts.length === 0 ? (
+                  <p className="text-sm text-slate-400 text-center py-12">No products match your search</p>
+                ) : (
+                  <div>
+                    <div className="hidden md:grid md:grid-cols-12 items-center gap-3 px-5 py-2.5 text-[10.5px] font-bold text-slate-400 uppercase tracking-wider bg-slate-50/70 dark:bg-gray-900/40 border-b border-slate-100 dark:border-gray-700">
+                      <span className="col-span-5">Product</span>
+                      <span className="col-span-3">Revenue Share</span>
+                      <span className="col-span-1 text-right">Units</span>
+                      <span className="col-span-1 text-right">Stock</span>
+                      <span className="col-span-2 text-right">Revenue</span>
+                    </div>
+                    <div className="divide-y divide-slate-100 dark:divide-gray-700">
+                      {(showAllSalesProducts ? filteredSalesProducts : filteredSalesProducts.slice(0, 10)).map((p, idx) => {
+                        const sharePct = totalRev > 0 ? Math.round((Number(p.revenue || 0) / totalRev) * 100) : 0;
+                        const stk = Number(p.stock || 0);
+                        return (
+                          <div key={p.id} className="grid grid-cols-1 md:grid-cols-12 items-center gap-3 px-5 py-3 hover:bg-[#F4FAFC]/60 dark:hover:bg-gray-900/30 transition-colors">
+                            <div className="md:col-span-5 flex items-center gap-3 min-w-0">
+                              <span className={`w-6 h-6 rounded-lg text-[10.5px] font-extrabold flex items-center justify-center shrink-0 ${
+                                idx === 0 ? 'bg-[#FFF3EE] text-[#F26B3A]' :
+                                idx === 1 ? 'bg-[#EAF5F5] text-[#135562]' :
+                                'bg-slate-100 dark:bg-gray-700 text-slate-500'
+                              }`}>
+                                #{idx + 1}
+                              </span>
+                              <img src={p.image} alt={p.name} className="w-10 h-10 rounded-xl object-cover bg-slate-100 dark:bg-gray-700 border border-slate-200/70 shrink-0" />
+                              <p className="text-[13px] font-semibold text-[#0C2538] dark:text-white truncate">{p.name}</p>
                             </div>
-                          ))}
-                        </div>
+
+                            <div className="md:col-span-3 flex items-center gap-2">
+                              <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-gray-700 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-[#1B6B6B]"
+                                  style={{ width: `${sharePct > 0 ? Math.max(4, sharePct) : 0}%` }}
+                                />
+                              </div>
+                              <span className="text-[11px] font-bold text-slate-500 w-9 text-right shrink-0">{sharePct}%</span>
+                            </div>
+
+                            <div className="md:col-span-1 md:text-right flex md:block items-center justify-between">
+                              <span className="md:hidden text-[11px] text-slate-400">Units Sold</span>
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 dark:bg-gray-700 text-[11px] font-bold text-[#0C2538] dark:text-white">
+                                {p.units_sold}
+                              </span>
+                            </div>
+
+                            <div className="md:col-span-1 md:text-right flex md:block items-center justify-between">
+                              <span className="md:hidden text-[11px] text-slate-400">Stock</span>
+                              <span className={`text-xs font-bold ${stk <= 0 ? 'text-rose-600' : stk < 10 ? 'text-amber-600' : 'text-slate-600 dark:text-gray-300'}`}>
+                                {stk}
+                              </span>
+                            </div>
+
+                            <div className="md:col-span-2 md:text-right flex md:block items-center justify-between">
+                              <span className="md:hidden text-[11px] text-slate-400">Revenue</span>
+                              <span className="text-sm font-extrabold text-[#0C2538] dark:text-white">
+                                ₹{Number(p.revenue || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {filteredSalesProducts.length > 10 && (
+                      <div className="px-5 py-3 border-t border-slate-100 dark:border-gray-700 bg-slate-50/50 dark:bg-gray-900/30 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-500">
+                          Showing <strong className="text-[#0C2538] dark:text-white">{showAllSalesProducts ? filteredSalesProducts.length : 10}</strong> of <strong className="text-[#0C2538] dark:text-white">{filteredSalesProducts.length}</strong> products
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowAllSalesProducts(v => !v)}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#1B6B6B] hover:text-[#F26B3A] transition-colors"
+                        >
+                          {showAllSalesProducts ? 'Show Top 10' : `View All (${filteredSalesProducts.length})`}
+                          <ChevronRight className={`w-3.5 h-3.5 transition-transform ${showAllSalesProducts ? 'rotate-90' : ''}`} />
+                        </button>
                       </div>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
             </>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -3703,7 +4476,7 @@ const SellerDashboard = () => {
             <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800">
               <h2 className="text-lg font-bold text-gray-900 dark:text-white">{editingProduct ? 'Edit Product' : 'Add New Product'}</h2>
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => navigate('/dashboard')}
+                <button type="button" onClick={() => navigate('/dashboard/products')}
                   className="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-100 dark:bg-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-200 transition-colors">
                   Cancel
                 </button>

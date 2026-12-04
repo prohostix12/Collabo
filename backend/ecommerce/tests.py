@@ -329,8 +329,10 @@ class AdminVariantManagementTests(TestCase):
     """Phase 4: admin-wide variant visibility/management and the variant audit trail."""
 
     def setUp(self):
+        from accounts.rbac_models import Role, UserRole
         self.admin = User.objects.create_user(email='vadmin@example.com', username='vadmin', password='pass12345!',
                                                user_type='admin', is_staff=True)
+        UserRole.objects.create(user=self.admin, role=Role.objects.get(slug='product-manager'))
         self.seller1 = User.objects.create_user(email='vsellerA@example.com', username='vsellerA', password='pass12345!', user_type='seller')
         self.seller2 = User.objects.create_user(email='vsellerB@example.com', username='vsellerB', password='pass12345!', user_type='seller')
         SellerProfile.objects.create(user=self.seller1, store_name='Seller A Store', verification_status='approved')

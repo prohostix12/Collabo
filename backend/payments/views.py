@@ -178,14 +178,17 @@ def earnings_summary(request):
     
     return Response({'error': 'Invalid user type'}, status=status.HTTP_400_BAD_REQUEST)
 
+from accounts.rbac import require_rbac_permission
+
+
 class AdminPaymentListView(generics.ListAPIView):
     """Admin-only view to see ALL platform payments"""
     queryset = Payment.objects.all().select_related('payer', 'payee')
     serializer_class = PaymentSerializer
-    permission_classes = [permissions.IsAdminUser]
+    permission_classes = [require_rbac_permission('finance.view', 'finance.manage', require_all=False)]
 
 class AdminPayoutListView(generics.ListAPIView):
     """Admin-only view to see ALL platform payouts"""
     queryset = Payout.objects.all().select_related('user')
     serializer_class = PayoutSerializer
-    permission_classes = [permissions.IsAdminUser]
+    permission_classes = [require_rbac_permission('payouts.view', 'finance.view', 'payouts.manage', require_all=False)]

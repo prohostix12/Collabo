@@ -341,3 +341,17 @@ class UserSession(models.Model):
 
     def __str__(self):
         return f"{self.user.email} - {self.device_name} ({self.session_id})"
+
+
+# Re-export RBAC models so Django discovers them as part of the `accounts` app
+from .rbac_models import (  # noqa: E402, F401
+    EmployeeInvitation,
+    Permission,
+    RBACAction,
+    RBACAuditLog,
+    RBACModule,
+    Role,
+    RolePermission,
+    SensitiveActionApproval,
+    UserRole,
+)

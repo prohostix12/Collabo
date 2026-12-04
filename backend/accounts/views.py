@@ -1,7 +1,13 @@
 from rest_framework import generics, status, permissions, filters, parsers
 from rest_framework.response import Response
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from .rbac import (
+    get_client_ip,
+    is_super_admin,
+    log_sensitive_admin_action,
+    require_rbac_permission,
+)
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import check_password
@@ -631,7 +637,7 @@ def get_video_stats(request):
 
 # ============================================
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('users.create', 'users.manage', require_all=False)])
 def admin_create_influencer(request):
     """
     Admin endpoint to create an influencer account with provided credentials.
@@ -656,10 +662,17 @@ def admin_create_influencer(request):
         is_verified=True,  # admin manually vouching for this account, no email ownership proof needed
     )
     InfluencerProfile.objects.create(user=user)
+    log_sensitive_admin_action(
+        actor=request.user,
+        target_user=user,
+        target_label=f'Created influencer {user.email}',
+        changes={'user_type': 'influencer'},
+        ip_address=get_client_ip(request),
+    )
     return Response({'email': email, 'password': password, 'message': 'Influencer created and approved'}, status=status.HTTP_201_CREATED)
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('users.edit', 'users.manage', require_all=False)])
 def admin_convert_to_influencer(request, user_id):
     """Convert an existing buyer/user to an influencer account."""
     try:
@@ -670,9 +683,10 @@ def admin_convert_to_influencer(request, user_id):
     if user.user_type == 'influencer':
         return Response({'error': 'User is already an influencer'}, status=status.HTTP_400_BAD_REQUEST)
 
-    if user.user_type == 'admin' or user.is_staff:
+    if user.user_type == 'admin' or user.is_staff or user.is_superuser:
         return Response({'error': 'Cannot convert admin accounts'}, status=status.HTTP_400_BAD_REQUEST)
 
+    prev_type = user.user_type
     user.user_type = 'influencer'
     user.approval_status = 'approved'
     user.is_approved = True
@@ -680,6 +694,14 @@ def admin_convert_to_influencer(request, user_id):
 
     if not hasattr(user, 'influencer_profile'):
         InfluencerProfile.objects.create(user=user)
+
+    log_sensitive_admin_action(
+        actor=request.user,
+        target_user=user,
+        target_label=f'Converted {user.email} to influencer',
+        changes={'user_type': {'old': prev_type, 'new': 'influencer'}},
+        ip_address=get_client_ip(request),
+    )
 
     return Response({
         'message': f'{user.username} has been converted to an approved influencer',
@@ -696,10 +718,9 @@ def admin_convert_to_influencer(request, user_id):
 class PendingInfluencersListView(generics.ListAPIView):
     """
     List all pending influencer accounts awaiting approval
-    Only accessible by superadmin
     """
     serializer_class = PendingInfluencerSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [require_rbac_permission('users.view', 'users.approve', 'users.manage', require_all=False)]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['username', 'email']
     ordering_fields = ['created_at', 'username']
@@ -714,12 +735,11 @@ class PendingInfluencersListView(generics.ListAPIView):
 
 class AllUsersListView(generics.ListAPIView):
     """
-    List all registered users (Influencers and Companies)
-    Only accessible by superadmin
+    List all registered users (Influencers, Buyers, Sellers, Companies)
     """
     queryset = User.objects.all().exclude(user_type='admin').select_related('influencer_profile', 'company_profile')
     serializer_class = UserSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [require_rbac_permission('users.view', 'customers.view', 'users.manage', require_all=False)]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['username', 'email', 'user_type']
     ordering_fields = ['created_at', 'username', 'user_type']
@@ -735,10 +755,9 @@ class AllUsersListView(generics.ListAPIView):
 class AllInfluencersListView(generics.ListAPIView):
     """
     List all influencer accounts (pending, approved, rejected)
-    Only accessible by superadmin
     """
     serializer_class = PendingInfluencerSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [require_rbac_permission('users.view', 'users.manage', require_all=False)]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['username', 'email']
     ordering_fields = ['created_at', 'username', 'approval_status']
@@ -758,7 +777,7 @@ class AllInfluencersListView(generics.ListAPIView):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('users.approve', 'users.manage', require_all=False)])
 def approve_influencer(request, user_id):
     """
     Approve a pending influencer account
@@ -823,7 +842,7 @@ def approve_influencer(request, user_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('users.approve', 'users.manage', require_all=False)])
 def reject_influencer(request, user_id):
     """
     Reject a pending influencer account
@@ -883,7 +902,7 @@ def reject_influencer(request, user_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('users.approve', 'users.manage', require_all=False)])
 def bulk_approve_influencers(request):
     """
     Bulk approve multiple influencers
@@ -955,7 +974,7 @@ def bulk_approve_influencers(request):
 
 
 @api_view(['DELETE'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('users.delete', 'users.manage', require_all=False)])
 def delete_influencer(request, user_id):
     """
     Delete any user account. Despite the name (originally built just for
@@ -975,8 +994,46 @@ def delete_influencer(request, user_id):
             'error': 'You cannot delete your own account'
         }, status=status.HTTP_400_BAD_REQUEST)
 
+    if (user.is_superuser or user.is_staff or user.user_type == 'admin') and not is_super_admin(request.user):
+        return Response({
+            'error': 'Only a Super Admin can delete admin or staff accounts.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
+    from .rbac_phase3 import create_sensitive_approval_request, requires_maker_checker
+    from .rbac_serializers import SensitiveActionApprovalSerializer
+    if requires_maker_checker('user_delete', target_user=user):
+        try:
+            approval = create_sensitive_approval_request(
+                requester=request.user,
+                action_type='user_delete',
+                target_user=user,
+                payload={'user_id': user.id},
+                reason=(request.data.get('reason') if isinstance(request.data, dict) else '') or f'Delete user {user.email}',
+                ip_address=get_client_ip(request),
+            )
+        except DjangoValidationError as exc:
+            return Response({'error': exc.messages[0] if hasattr(exc, 'messages') else str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                'status': 'pending_approval',
+                'approval_required': True,
+                'message': 'User/employee deletion requires second-party maker-checker approval.',
+                'approval': SensitiveActionApprovalSerializer(approval).data,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
+
     username = user.username
+    email = user.email
+    target_type = user.user_type
     user.delete()
+
+    log_sensitive_admin_action(
+        actor=request.user,
+        target_label=f'Deleted user {email}',
+        changes={'deleted_user_id': user_id, 'username': username, 'user_type': target_type},
+        ip_address=get_client_ip(request),
+    )
 
     return Response({
         'message': f'User {username} deleted successfully'
@@ -984,7 +1041,7 @@ def delete_influencer(request, user_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('users.manage')])
 def admin_reset_password(request, user_id):
     """
     Admin endpoint to reset any user's password.
@@ -997,6 +1054,11 @@ def admin_reset_password(request, user_id):
             'error': 'User not found'
         }, status=status.HTTP_404_NOT_FOUND)
 
+    if (user.is_superuser or user.is_staff or user.user_type == 'admin') and not is_super_admin(request.user):
+        return Response({
+            'error': 'Only a Super Admin can reset passwords for admin or staff accounts.'
+        }, status=status.HTTP_403_FORBIDDEN)
+
     new_password = request.data.get('new_password', '').strip()
 
     if not new_password or len(new_password) < 6:
@@ -1004,8 +1066,42 @@ def admin_reset_password(request, user_id):
             'error': 'Password must be at least 6 characters long.'
         }, status=status.HTTP_400_BAD_REQUEST)
 
+    # H3: Scope password-reset maker-checker approval to privileged admin/staff accounts;
+    # ordinary customer password recovery/resets continue unaffected.
+    from .rbac_phase3 import create_sensitive_approval_request, requires_maker_checker
+    from .rbac_serializers import SensitiveActionApprovalSerializer
+    if requires_maker_checker('admin_password_reset', target_user=user):
+        try:
+            approval = create_sensitive_approval_request(
+                requester=request.user,
+                action_type='admin_password_reset',
+                target_user=user,
+                payload={'user_id': user.id, 'new_password': new_password},
+                reason=request.data.get('reason', '') or f'Reset password for privileged user {user.email}',
+                ip_address=get_client_ip(request),
+            )
+        except DjangoValidationError as exc:
+            return Response({'error': exc.messages[0] if hasattr(exc, 'messages') else str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                'status': 'pending_approval',
+                'approval_required': True,
+                'message': 'Privileged employee password reset requires second-party maker-checker approval.',
+                'approval': SensitiveActionApprovalSerializer(approval).data,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
+
     user.set_password(new_password)
     user.save()
+
+    log_sensitive_admin_action(
+        actor=request.user,
+        target_user=user,
+        target_label=f'Admin password reset for {user.email}',
+        changes={'action': 'password_reset'},
+        ip_address=get_client_ip(request),
+    )
 
     return Response({
         'message': f'Password for {user.username} ({user.email}) has been reset successfully.'
@@ -1013,7 +1109,7 @@ def admin_reset_password(request, user_id):
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('analytics.view', 'users.view', require_all=False)])
 def approval_stats(request):
     """
     Get statistics about influencer approvals
@@ -1032,7 +1128,7 @@ def approval_stats(request):
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('analytics.view', 'analytics.manage', require_all=False)])
 def platform_overview(request):
     """
     Real platform-wide stats + recent activity for the Admin Dashboard
@@ -1209,16 +1305,20 @@ class AdminSellerStoreView(generics.RetrieveUpdateAPIView):
     """GET/PATCH /api/auth/admin/seller-store/<user_id>/ — lets an admin view and edit any
     seller's storefront (identity, look & feel, sections) on their behalf."""
     serializer_class = SellerProfileSerializer
-    permission_classes = [IsAuthenticated, IsAdminUser]
     parser_classes = [parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser]
     lookup_field = 'user_id'
     lookup_url_kwarg = 'user_id'
     queryset = SellerProfile.objects.select_related('user')
 
+    def get_permissions(self):
+        if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return [require_rbac_permission('sellers.view', 'store_content.view', 'sellers.manage', require_all=False)()]
+        return [require_rbac_permission('sellers.edit', 'store_content.edit', 'sellers.manage', require_all=False)()]
+
 
 class PendingSellersListView(generics.ListAPIView):
     serializer_class = SellerProfileSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [require_rbac_permission('sellers.view', 'sellers.approve', 'sellers.manage', require_all=False)]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['store_name', 'user__email', 'user__username']
     ordering_fields = ['created_at', 'store_name']
@@ -1230,11 +1330,10 @@ class PendingSellersListView(generics.ListAPIView):
 
 class AllSellersListView(generics.ListAPIView):
     """
-    List all seller accounts (pending, approved, rejected).
-    Only accessible by superadmin.
+    List all seller accounts (pending, approved, rejected, suspended).
     """
     serializer_class = SellerProfileSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [require_rbac_permission('sellers.view', 'sellers.manage', require_all=False)]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['store_name', 'user__email', 'user__username']
     ordering_fields = ['created_at', 'store_name']
@@ -1249,7 +1348,7 @@ class AllSellersListView(generics.ListAPIView):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('sellers.approve', 'sellers.manage', require_all=False)])
 def approve_seller(request, user_id):
     from .models import ApprovalAuditLog
     from .email_service import ApprovalEmailService
@@ -1305,7 +1404,7 @@ def approve_seller(request, user_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('sellers.approve', 'sellers.manage', require_all=False)])
 def reject_seller(request, user_id):
     from .models import ApprovalAuditLog
     from .email_service import ApprovalEmailService
@@ -1353,7 +1452,7 @@ def reject_seller(request, user_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('sellers.manage')])
 def suspend_seller(request, user_id):
     """Revoke an already-approved seller's access without deleting their application
     history. Blocks dashboard access and hides their storefront, same as a rejection,
@@ -1371,6 +1470,32 @@ def suspend_seller(request, user_id):
         return Response({'error': 'Seller profile not found'}, status=status.HTTP_404_NOT_FOUND)
 
     reason = request.data.get('reason', 'Suspended by admin')
+
+    from .rbac_phase3 import create_sensitive_approval_request, requires_maker_checker
+    from .rbac_serializers import SensitiveActionApprovalSerializer
+    if requires_maker_checker('seller_suspend', target_user=user):
+        try:
+            approval = create_sensitive_approval_request(
+                requester=request.user,
+                action_type='seller_suspend',
+                target_user=user,
+                payload={'user_id': user.id, 'reason': reason},
+                reason=reason,
+                target_label=f'Suspend seller {profile.store_name} ({user.email})',
+                ip_address=get_client_ip(request),
+            )
+        except DjangoValidationError as exc:
+            return Response({'error': exc.messages[0] if hasattr(exc, 'messages') else str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                'status': 'pending_approval',
+                'approval_required': True,
+                'message': 'Seller suspension requires second-party maker-checker approval.',
+                'approval': SensitiveActionApprovalSerializer(approval).data,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
+
     previous_status = profile.verification_status
     profile.verification_status = 'suspended'
     profile.rejection_reason = reason
@@ -1398,7 +1523,7 @@ def suspend_seller(request, user_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('finance.edit', 'finance.manage', require_all=False)])
 def set_seller_commission(request, user_id):
     """Admin-only: set or clear an individual platform commission rate (%) for a seller."""
     from decimal import Decimal, InvalidOperation
@@ -1408,26 +1533,68 @@ def set_seller_commission(request, user_id):
     except SellerProfile.DoesNotExist:
         return Response({'error': 'Seller profile not found'}, status=status.HTTP_404_NOT_FOUND)
 
+    old_rate = str(profile.commission_rate) if profile.commission_rate is not None else None
     raw_rate = request.data.get('commission_rate', None)
-    if raw_rate is None or str(raw_rate).strip() == '':
+    if raw_rate is not None and str(raw_rate).strip() != '':
+        try:
+            rate = Decimal(str(raw_rate))
+        except (InvalidOperation, ValueError, TypeError):
+            return Response({'error': 'Commission rate must be a valid number'}, status=status.HTTP_400_BAD_REQUEST)
+        if rate < Decimal('0') or rate > Decimal('100'):
+            return Response({'error': 'Commission rate must be between 0 and 100'}, status=status.HTTP_400_BAD_REQUEST)
+    else:
+        rate = None
+
+    from .rbac_phase3 import create_sensitive_approval_request, requires_maker_checker
+    from .rbac_serializers import SensitiveActionApprovalSerializer
+    if requires_maker_checker('seller_commission'):
+        try:
+            approval = create_sensitive_approval_request(
+                requester=request.user,
+                action_type='seller_commission',
+                target_user=profile.user,
+                payload={'user_id': user_id, 'commission_rate': str(rate) if rate is not None else None},
+                reason=request.data.get('reason', '') or f'Update seller commission for {profile.store_name}',
+                target_label=f'Seller commission ({profile.store_name}) -> {rate if rate is not None else "global default"}%',
+                ip_address=get_client_ip(request),
+            )
+        except DjangoValidationError as exc:
+            return Response({'error': exc.messages[0] if hasattr(exc, 'messages') else str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                'status': 'pending_approval',
+                'approval_required': True,
+                'message': 'Seller commission change requires second-party maker-checker approval.',
+                'approval': SensitiveActionApprovalSerializer(approval).data,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+    if rate is None:
         profile.commission_rate = None
         profile.save(update_fields=['commission_rate'])
+        log_sensitive_admin_action(
+            actor=request.user,
+            target_user=profile.user,
+            target_label=f'Reset seller commission for {profile.store_name}',
+            changes={'commission_rate': {'old': old_rate, 'new': None}},
+            ip_address=get_client_ip(request),
+        )
         return Response({
             'message': 'Seller commission reset to global default',
             'user_id': user_id,
             'commission_rate': None,
         })
 
-    try:
-        rate = Decimal(str(raw_rate))
-    except (InvalidOperation, ValueError, TypeError):
-        return Response({'error': 'Commission rate must be a valid number'}, status=status.HTTP_400_BAD_REQUEST)
-
-    if rate < Decimal('0') or rate > Decimal('100'):
-        return Response({'error': 'Commission rate must be between 0 and 100'}, status=status.HTTP_400_BAD_REQUEST)
-
     profile.commission_rate = rate
     profile.save(update_fields=['commission_rate'])
+    log_sensitive_admin_action(
+        actor=request.user,
+        target_user=profile.user,
+        target_label=f'Updated seller commission for {profile.store_name}',
+        changes={'commission_rate': {'old': old_rate, 'new': str(rate)}},
+        ip_address=get_client_ip(request),
+    )
     return Response({
         'message': f'Seller commission set to {rate}%',
         'user_id': user_id,
@@ -1436,7 +1603,7 @@ def set_seller_commission(request, user_id):
 
 
 @api_view(['POST'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('sellers.approve', 'sellers.manage', require_all=False)])
 def reactivate_seller(request, user_id):
     """Restore a suspended seller back to approved status."""
     from .models import ApprovalAuditLog
@@ -1480,7 +1647,7 @@ def reactivate_seller(request, user_id):
 
 
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([require_rbac_permission('audit_logs.view', 'sellers.view', 'sellers.manage', require_all=False)])
 def seller_audit_log(request, user_id):
     from .models import ApprovalAuditLog
     from .serializers import ApprovalAuditLogSerializer
