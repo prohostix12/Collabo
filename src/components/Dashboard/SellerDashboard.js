@@ -5,8 +5,9 @@ import {
   IndianRupee, Boxes, ImagePlus, Upload, ShoppingBag, Pencil, Trash2, Truck,
   TrendingUp, ArrowUpCircle, ArrowDownCircle, ShoppingCart, LayoutGrid, Download, FileSpreadsheet, Search,
   LayoutDashboard, ClipboardList, Tag, Wallet, Star, RotateCcw, Ban, Calendar, Layers,
-  Eye, EyeOff, LogOut, ChevronRight, ChevronDown, AlertCircle, Copy, User, List, SlidersHorizontal,
+  Eye, EyeOff, LogOut, ChevronRight, ChevronDown, AlertCircle, Copy, User, List, SlidersHorizontal, Megaphone,
 } from 'lucide-react';
+import SellerAds from '../Ads/SellerAds';
 import {
   ResponsiveContainer, ComposedChart, Area, Line, Bar, BarChart, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
@@ -1618,6 +1619,7 @@ const SellerDashboard = () => {
                 { id: 'inventory', label: 'Inventory', icon: Boxes },
                 { id: 'pricing', label: 'Pricing & Discounts', icon: Tag },
                 { id: 'payouts', label: 'Payouts', icon: Wallet },
+                { id: 'ads', label: 'Ads', icon: Megaphone },
                 { id: 'reviews', label: 'Reviews', icon: Star },
                 { id: 'analytics', label: 'Sales Analytics', icon: TrendingUp },
                 { id: 'store', label: 'My Store', icon: Store },
@@ -3064,6 +3066,10 @@ const SellerDashboard = () => {
             )}
           </div>
         </div>
+      )}
+
+      {activeTab === 'ads' && (
+        <SellerAds products={products} storeName={user?.seller_profile?.store_name || ''} />
       )}
 
       {activeTab === 'payouts' && (

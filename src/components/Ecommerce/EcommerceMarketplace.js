@@ -24,6 +24,7 @@ import DeviceManagementModal from '../Layout/DeviceManagementModal';
 import VendorManagement from '../Dashboard/VendorManagement';
 import WeeklyBestDealsSection from './WeeklyBestDealsSection';
 import DiscoverySections from './DiscoverySections';
+import SponsoredProducts from '../Ads/SponsoredProducts';
 import { getRoundedCategoryIcon } from './CategoryIcons';
 
 const CATEGORIES = [
@@ -1140,6 +1141,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [authPasswordConfirm, setAuthPasswordConfirm] = useState('');
   const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [authPhone, setAuthPhone] = useState('');
+  const [authDob, setAuthDob] = useState('');
   const [authAgreedToTerms, setAuthAgreedToTerms] = useState(false);
   const [authMarketingConsent, setAuthMarketingConsent] = useState(false);
 
@@ -2609,6 +2611,16 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
   const isAdminUser = !!(user && (user.is_staff || user.is_superuser || user.user_type === 'admin'));
 
+  // Opens an advertised product from the full catalog (never the filtered list).
+  const openAdProduct = (productId) => {
+    const prod = allProducts.find(p => String(p.id) === String(productId));
+    if (!prod) return;
+    setSelectedProduct(prod);
+    setActiveDetailImage(prod.image);
+    setCurrentView('details');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   // Admin-configurable "New Arrivals" / "Best Sellers" homepage strip — a single
   // node built once so it can be dropped at whichever anchor point the admin
   // chose (discovery_section_position), instead of a single hardcoded spot.
@@ -3718,6 +3730,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               )}
 
               {discoverySectionPosition === 'middle' && discoverySectionNode}
+              <SponsoredProducts placement="home" limit={6} onOpen={openAdProduct} />
             </div>
 
             {/* Shop By Category Grid + Side Ad */}
@@ -4166,6 +4179,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   </select>
                 </div>
               </div>
+
+              <SponsoredProducts placement="listing" limit={4} category={filterCategory && filterCategory !== 'All' ? filterCategory : ''} onOpen={openAdProduct} />
 
               {/* Grid of Product Cards */}
               {filteredProducts.length > 0 ? (
@@ -5025,6 +5040,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               </div>
             </div>
 
+
+            <SponsoredProducts placement="pdp" limit={4} category={selectedProduct.category} excludeIds={[selectedProduct.id]} onOpen={openAdProduct} />
 
             {/* Similar Items */}
             {(() => {
@@ -7090,6 +7107,20 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   </div>
                 )}
 
+                {authMode === 'signup' && (
+                  <div className="space-y-2">
+                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Date of Birth <span className="normal-case tracking-normal font-semibold">(optional)</span></label>
+                    <input
+                      type="date"
+                      value={authDob}
+                      max={new Date().toISOString().slice(0, 10)}
+                      onChange={(e) => setAuthDob(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-3 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-orange-500 dark:text-white"
+                    />
+                    <p className="text-[10px] text-slate-400 font-semibold">Only used for anonymous age-group statistics, never shown publicly.</p>
+                  </div>
+                )}
+
                 <div className="space-y-2">
                   <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Password</label>
                   <div className="relative">
@@ -7227,6 +7258,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         password: authPassword,
                         password_confirm: authPasswordConfirm,
                         phone: authPhone ? `+91${authPhone}` : '',
+                        date_of_birth: authDob || null,
                         user_type: 'buyer',
                         agreed_to_terms: authAgreedToTerms,
                         marketing_consent: authMarketingConsent,

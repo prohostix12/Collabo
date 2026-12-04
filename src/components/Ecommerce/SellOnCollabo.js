@@ -958,7 +958,7 @@ function SellerLoginModal({ isOpen, onClose, onSuccess, onSwitchToRegister }) {
 function SellerRegistrationWidget({ onOpenLogin }) {
   const { register, user, fetchUser } = useAuth();
   const [phase, setPhase] = useState(user ? 'kyc' : 'register');
-  const [regForm, setRegForm] = useState({ email: '', username: '', password: '', phone: '' });
+  const [regForm, setRegForm] = useState({ email: '', username: '', password: '', phone: '', date_of_birth: '' });
   const [regPasswordConfirm, setRegPasswordConfirm] = useState('');
   const [regAgreedToTerms, setRegAgreedToTerms] = useState(false);
   const [regMarketingConsent, setRegMarketingConsent] = useState(false);
@@ -1035,6 +1035,7 @@ function SellerRegistrationWidget({ onOpenLogin }) {
       ...regForm, password_confirm: regPasswordConfirm, user_type: 'buyer',
       agreed_to_terms: regAgreedToTerms, marketing_consent: regMarketingConsent,
       phone: regForm.phone ? `+91${regForm.phone.replace(/^0+/, '')}` : '',
+      date_of_birth: regForm.date_of_birth || null,
     });
     if (result.success) { setPhase('awaiting-verification'); }
     else { setRegError(result.error || 'Registration failed'); }
@@ -1278,6 +1279,11 @@ function SellerRegistrationWidget({ onOpenLogin }) {
           <label className="block text-[10px] text-gray-500 font-medium mb-1">Phone</label>
           <div className="flex"><div className="flex items-center px-3 bg-gray-50 border border-r-0 border-gray-200 rounded-l-lg"><span className="text-[11px] text-gray-500">+91</span></div>
           <input type="tel" value={regForm.phone} onChange={e => setRegForm({...regForm, phone: e.target.value.replace(/\D/g,'').slice(0,10)})} placeholder="10 digits" className="flex-1 px-3 py-2.5 border border-gray-200 rounded-r-lg text-[12px] focus:outline-none focus:ring-1 focus:ring-orange-400" /></div>
+        </div>
+        <div>
+          <label className="block text-[10px] text-gray-500 font-medium mb-1">Date of birth <span className="text-gray-400">(optional)</span></label>
+          <input type="date" value={regForm.date_of_birth} max={new Date().toISOString().slice(0, 10)} onChange={e => setRegForm({...regForm, date_of_birth: e.target.value})} className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-[12px] focus:outline-none focus:ring-1 focus:ring-orange-400" />
+          <p className="text-[10px] text-gray-400 mt-1">Only used for anonymous age-group statistics, never shown publicly.</p>
         </div>
         <div>
           <label className="block text-[10px] text-gray-500 font-medium mb-1">Password</label>
