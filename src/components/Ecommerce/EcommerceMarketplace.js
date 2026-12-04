@@ -2614,7 +2614,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   // chose (discovery_section_position), instead of a single hardcoded spot.
   const discoverySectionNode = (
     <DiscoverySections
-      productsList={productsList}
+      productsList={allProducts}
       addToCart={addToCart}
       toggleWishlist={toggleWishlist}
       wishlist={wishlist}
@@ -2976,7 +2976,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       let imageUrl = coupon.image || "";
                       let linkedProduct = null;
                       if (!coupon.image && coupon.product_id) {
-                          linkedProduct = productsList.find(p => String(p.id) === String(coupon.product_id));
+                          linkedProduct = allProducts.find(p => String(p.id) === String(coupon.product_id));
                           if (linkedProduct && linkedProduct.image) imageUrl = linkedProduct.image;
                       }
                       
@@ -3134,8 +3134,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                    let sidecars = storeSettings.hero_sidecars || [];
                    if (sidecars.length === 0) {
                      sidecars = [
-                       { title: 'Deal of the Day', subtitle: 'Extra 50% Off Top Brands', product_id: productsList[3]?.id || productsList[0]?.id },
-                       { title: 'New Arrivals', subtitle: 'Extra 50% Off Top Brands', product_id: productsList[4]?.id || productsList[1]?.id }
+                       { title: 'Deal of the Day', subtitle: 'Extra 50% Off Top Brands', product_id: allProducts[3]?.id || allProducts[0]?.id },
+                       { title: 'New Arrivals', subtitle: 'Extra 50% Off Top Brands', product_id: allProducts[4]?.id || allProducts[1]?.id }
                      ];
                    }
 
@@ -3144,7 +3144,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
                    let linkedProduct = null;
                    if (sc.product_id) {
-                     linkedProduct = productsList.find(p => String(p.id) === String(sc.product_id));
+                     linkedProduct = allProducts.find(p => String(p.id) === String(sc.product_id));
                    }
                    const title = sc.title || (linkedProduct ? linkedProduct.name.substring(0, 20) + '...' : "Offer");
                    const subtitle = sc.subtitle || (linkedProduct ? linkedProduct.category : "Shop Now");
@@ -3189,8 +3189,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     ? storeSettings.hero_card_slides 
                     : [];
 
-                  if (slides.length === 0 && productsList.length > 0) {
-                    slides = productsList.slice(0, 3).map(p => ({
+                  if (slides.length === 0 && allProducts.length > 0) {
+                    slides = allProducts.slice(0, 3).map(p => ({
                       title: p.name.length > 20 ? p.name.substring(0, 20) + '...' : p.name,
                       subtitle: p.category,
                       image: p.image,
@@ -3206,7 +3206,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     
                     let linkedProduct = null;
                     if (offer.product_id) {
-                      linkedProduct = productsList.find(p => String(p.id) === String(offer.product_id));
+                      linkedProduct = allProducts.find(p => String(p.id) === String(offer.product_id));
                     }
 
                     const imgSrc = offer.image || (linkedProduct ? linkedProduct.image : "");
@@ -3290,10 +3290,10 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-5 gap-3 sm:gap-4">
                 {(() => {
                   let selectedDeals = storeSettings.deals_product_ids && storeSettings.deals_product_ids.length > 0
-                    ? productsList.filter(p => storeSettings.deals_product_ids.includes(p.id))
+                    ? allProducts.filter(p => storeSettings.deals_product_ids.includes(p.id))
                     : [];
                   if (selectedDeals.length < 5) {
-                    const remaining = productsList.filter(p => !selectedDeals.some(s => s.id === p.id));
+                    const remaining = allProducts.filter(p => !selectedDeals.some(s => s.id === p.id));
                     selectedDeals = [...selectedDeals, ...remaining.slice(0, 5 - selectedDeals.length)];
                   }
                   return selectedDeals.slice(0, 10);
@@ -3455,13 +3455,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-6">
                 {(() => {
                   let trending = storeSettings.trending_product_ids && storeSettings.trending_product_ids.length > 0
-                    ? productsList.filter(p => storeSettings.trending_product_ids.includes(p.id)).slice(0, 4)
-                    : productsList.slice(4, 8);
+                    ? allProducts.filter(p => storeSettings.trending_product_ids.includes(p.id)).slice(0, 4)
+                    : allProducts.slice(4, 8);
                   // Always show at least 4 — backfill from the general catalog if the
                   // curated/sliced list came up short (e.g. a picked product was removed).
                   if (trending.length < 4) {
                     const usedIds = new Set(trending.map(p => p.id));
-                    const fillers = productsList.filter(p => !usedIds.has(p.id)).slice(0, 4 - trending.length);
+                    const fillers = allProducts.filter(p => !usedIds.has(p.id)).slice(0, 4 - trending.length);
                     trending = [...trending, ...fillers];
                   }
                   return trending;
@@ -3524,12 +3524,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
             {/* Trending Phones */}
             {(() => {
-              const allMobiles = productsList.filter(p =>
+              const allMobiles = allProducts.filter(p =>
                 (p.category || '').toLowerCase() === 'mobiles'
               );
               const pinnedIds = storeSettings.trending_phones_product_ids || [];
               const phoneProducts = pinnedIds.length > 0
-                ? pinnedIds.map(id => productsList.find(p => p.id === id || String(p.id) === String(id))).filter(Boolean)
+                ? pinnedIds.map(id => allProducts.find(p => p.id === id || String(p.id) === String(id))).filter(Boolean)
                 : allMobiles;
               if (phoneProducts.length === 0) return null;
 
@@ -3706,7 +3706,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               {/* Weekly Best Deals Section */}
               {(storeSettings.show_weekly_deals_section ?? true) && (
                 <WeeklyBestDealsSection
-                  productsList={productsList}
+                  productsList={allProducts}
                   addToCart={addToCart}
                   toggleWishlist={toggleWishlist}
                   wishlist={wishlist}
