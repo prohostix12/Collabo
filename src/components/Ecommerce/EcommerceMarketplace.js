@@ -8281,8 +8281,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                             <Edit className="w-4 h-4" />
                                           </button>
                                           <button
-                                            onClick={async () => {
-                                              if (window.confirm("Are you sure you want to delete this listing?")) {
+                                            onClick={() => setConfirmModal({
+                                              title: 'Delete Listing',
+                                              message: `Delete "${p.name}"? This can't be undone.`,
+                                              confirmText: 'Delete',
+                                              confirmColor: 'bg-rose-500 hover:bg-rose-600',
+                                              onConfirm: async () => {
+                                                setConfirmModal(null);
                                                 try {
                                                   await api.delete(`/ecommerce/products/${p.id}/`);
                                                   fetchSellerProducts();
@@ -8291,8 +8296,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                                   console.error("Error deleting product:", err);
                                                   showToast("Failed to delete product", 'error');
                                                 }
-                                              }
-                                            }}
+                                              },
+                                            })}
                                             className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-lg border border-rose-100 dark:border-rose-900/30"
                                             title="Delete Product"
                                           >
@@ -8318,15 +8323,21 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                               <Edit className="w-3.5 h-3.5" /> Edit Info
                             </button>
                             <button
-                              onClick={async () => {
-                                if (!window.confirm(`Delete ${selectedCatalogIds.length} selected listing(s)? This can't be undone.`)) return;
-                                for (const id of selectedCatalogIds) {
-                                  try { await api.delete(`/ecommerce/products/${id}/`); } catch (err) { console.error('Delete failed', id, err); }
-                                }
-                                setSelectedCatalogIds([]);
-                                fetchSellerProducts();
-                                fetchProducts();
-                              }}
+                              onClick={() => setConfirmModal({
+                                title: 'Delete Listings',
+                                message: `Delete ${selectedCatalogIds.length} selected listing(s)? This can't be undone.`,
+                                confirmText: 'Delete',
+                                confirmColor: 'bg-rose-500 hover:bg-rose-600',
+                                onConfirm: async () => {
+                                  setConfirmModal(null);
+                                  for (const id of selectedCatalogIds) {
+                                    try { await api.delete(`/ecommerce/products/${id}/`); } catch (err) { console.error('Delete failed', id, err); }
+                                  }
+                                  setSelectedCatalogIds([]);
+                                  fetchSellerProducts();
+                                  fetchProducts();
+                                },
+                              })}
                               className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg hover:bg-white/10 dark:hover:bg-slate-900/10"
                             >
                               <Trash2 className="w-3.5 h-3.5" /> Delete
