@@ -8294,7 +8294,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                                   fetchProducts();
                                                 } catch (err) {
                                                   console.error("Error deleting product:", err);
-                                                  showToast("Failed to delete product", 'error');
+                                                  showToast(err.response?.data?.error || "Failed to delete product", 'error');
                                                 }
                                               },
                                             })}
@@ -8330,8 +8330,17 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                 confirmColor: 'bg-rose-500 hover:bg-rose-600',
                                 onConfirm: async () => {
                                   setConfirmModal(null);
+                                  const failures = [];
                                   for (const id of selectedCatalogIds) {
-                                    try { await api.delete(`/ecommerce/products/${id}/`); } catch (err) { console.error('Delete failed', id, err); }
+                                    try {
+                                      await api.delete(`/ecommerce/products/${id}/`);
+                                    } catch (err) {
+                                      console.error('Delete failed', id, err);
+                                      failures.push(err.response?.data?.error || `Product #${id} could not be deleted`);
+                                    }
+                                  }
+                                  if (failures.length > 0) {
+                                    showToast(`${failures.length} listing(s) could not be deleted: ${failures[0]}${failures.length > 1 ? ` (+${failures.length - 1} more)` : ''}`, 'error');
                                   }
                                   setSelectedCatalogIds([]);
                                   fetchSellerProducts();
