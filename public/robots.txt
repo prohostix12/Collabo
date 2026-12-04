@@ -1,0 +1,16 @@
+User-agent: *
+Allow: /
+
+# Private areas: APIs, dashboards, auth flows
+Disallow: /api/
+Disallow: /admin/
+Disallow: /admin-dashboard
+Disallow: /dashboard
+Disallow: /company/
+Disallow: /accept-invite
+Disallow: /auth/
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+
+Sitemap: https://collabokart.com/sitemap.xml

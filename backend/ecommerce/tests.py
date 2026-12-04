@@ -497,3 +497,39 @@ class AdminVariantManagementTests(TestCase):
         self.assertIn(self.variant1.id, ids)
         row = next(row for row in r.json()['results'] if row['id'] == self.variant1.id)
         self.assertNotIn('seller_username', row)
+
+
+class SitemapTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.seller = User.objects.create_user(email='sm_seller@example.com', username='smseller', password='pass12345!', user_type='seller')
+        SellerProfile.objects.create(user=self.seller, store_name='Sitemap Store', verification_status='approved')
+        other = User.objects.create_user(email='sm_other@example.com', username='smother', password='pass12345!', user_type='seller')
+        SellerProfile.objects.create(user=other, store_name='Pending Store', verification_status='pending')
+
+        def mk(name, **kw):
+            return Product.objects.create(seller=self.seller, name=name, category='Fashion',
+                                          price=Decimal('100'), discount_price=Decimal('100'), stock=5, **kw)
+        self.live = mk('Live', status='approved', is_active=True)
+        self.pending = mk('Pending', status='pending', is_active=True)
+        self.inactive = mk('Inactive', status='approved', is_active=False)
+
+    def test_sitemap_lists_only_public_content(self):
+        r = self.client.get('/sitemap.xml')
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('application/xml', r['Content-Type'])
+        xml = r.content.decode()
+        self.assertTrue(xml.startswith('<?xml'))
+        self.assertIn(f'?pid={self.live.id}</loc>', xml)
+        self.assertNotIn(f'?pid={self.pending.id}<', xml)
+        self.assertNotIn(f'?pid={self.inactive.id}<', xml)
+        self.assertIn('/store/sitemap-store</loc>', xml)
+        self.assertNotIn('/store/pending-store', xml)
+        self.assertIn('/sell/how-it-works</loc>', xml)
+
+    def test_sitemap_is_valid_xml(self):
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(self.client.get('/sitemap.xml').content)
+        self.assertTrue(root.tag.endswith('urlset'))
+        self.assertGreater(len(list(root)), 10)

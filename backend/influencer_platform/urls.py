@@ -3,6 +3,7 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 from django.http import JsonResponse
+from ecommerce.seo import sitemap_xml
 
 def api_root(request):
     return JsonResponse({
@@ -24,6 +25,7 @@ def api_root(request):
 
 urlpatterns = [
     path('', api_root, name='api-root'),
+    path('sitemap.xml', sitemap_xml, name='sitemap'),
     path('admin/', admin.site.urls),
     path('api/auth/', include('accounts.urls')),
     path('api/collaborations/', include('collaborations.urls')),
@@ -33,6 +35,7 @@ urlpatterns = [
     path('api/landing/', include('landing.urls')),
     path('api/ecommerce/', include('ecommerce.urls')),
     path('api/pricing/', include('pricing.urls')),
+    path('api/outreach/', include('outreach.urls')),
 ]
 
 # Serve Media and Static files for local and production-at-scale (Render deployment fix)
