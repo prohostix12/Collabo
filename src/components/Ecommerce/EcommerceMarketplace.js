@@ -10326,9 +10326,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Quick Templates</label>
                     <div className="grid grid-cols-1 gap-2">
                       {[
-                        { label: '🎉 Sale Offer', msg: `Hi! 🎉 Big Sale is LIVE on Collabo!\n\nGet up to 50% OFF on top products. Limited time only!\n\n👉 Shop now: collabo.co.in\n\nUse code *SALE50* at checkout.` },
-                        { label: '🆕 New Arrivals', msg: `Hi! 🆕 New products just dropped on Collabo!\n\nCheck out the latest arrivals — fresh styles, unbeatable prices.\n\n👉 collabo.co.in` },
-                        { label: '⏰ Flash Deal', msg: `⚡ FLASH DEAL ALERT!\n\nHurry! Exclusive deals for the next 24 hours only on Collabo.\n\nDon't miss out 👉 collabo.co.in` },
+                        { label: '🎉 Sale Offer', msg: `Hi! 🎉 Big Sale is LIVE on Collabo!\n\nGet up to 50% OFF on top products. Limited time only!\n\n👉 Shop now: collabokart.com\n\nUse code *SALE50* at checkout.` },
+                        { label: '🆕 New Arrivals', msg: `Hi! 🆕 New products just dropped on Collabo!\n\nCheck out the latest arrivals — fresh styles, unbeatable prices.\n\n👉 collabokart.com` },
+                        { label: '⏰ Flash Deal', msg: `⚡ FLASH DEAL ALERT!\n\nHurry! Exclusive deals for the next 24 hours only on Collabo.\n\nDon't miss out 👉 collabokart.com` },
                       ].map((t, i) => (
                         <button key={i} onClick={() => setBroadcastMessage(t.msg)}
                           className="text-left px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:border-green-400 hover:bg-green-50/30 dark:hover:bg-green-900/10 transition-all">
@@ -10484,9 +10484,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Quick Templates</label>
                     <div className="grid grid-cols-1 gap-2">
                       {[
-                        { label: '🎉 Sale Offer', subject: '🎉 Big Sale is LIVE on Collabo!', msg: `Hi there!\n\nBig Sale is LIVE on Collabo right now!\n\nGet up to 50% OFF on top products. Limited time only — don't miss out!\n\n👉 Shop now: https://collabo.co.in\n\nUse code SALE50 at checkout for extra savings.\n\nHappy Shopping,\nTeam Collabo` },
-                        { label: '🆕 New Arrivals', subject: '🆕 New Products Just Dropped on Collabo!', msg: `Hi there!\n\nExciting news — new products just dropped on Collabo!\n\nCheck out the latest arrivals — fresh styles, unbeatable prices.\n\n👉 Browse now: https://collabo.co.in\n\nBe the first to grab them before they sell out!\n\nHappy Shopping,\nTeam Collabo` },
-                        { label: '⚡ Flash Deal', subject: '⚡ Flash Deal Alert — 24 Hours Only!', msg: `Hi there!\n\nFLASH DEAL ALERT!\n\nExclusive deals available for the next 24 hours only on Collabo.\n\nHurry — stock is limited!\n\n👉 Shop now: https://collabo.co.in\n\nDon't miss out!\n\nTeam Collabo` },
+                        { label: '🎉 Sale Offer', subject: '🎉 Big Sale is LIVE on Collabo!', msg: `Hi there!\n\nBig Sale is LIVE on Collabo right now!\n\nGet up to 50% OFF on top products. Limited time only — don't miss out!\n\n👉 Shop now: https://collabokart.com\n\nUse code SALE50 at checkout for extra savings.\n\nHappy Shopping,\nTeam Collabo` },
+                        { label: '🆕 New Arrivals', subject: '🆕 New Products Just Dropped on Collabo!', msg: `Hi there!\n\nExciting news — new products just dropped on Collabo!\n\nCheck out the latest arrivals — fresh styles, unbeatable prices.\n\n👉 Browse now: https://collabokart.com\n\nBe the first to grab them before they sell out!\n\nHappy Shopping,\nTeam Collabo` },
+                        { label: '⚡ Flash Deal', subject: '⚡ Flash Deal Alert — 24 Hours Only!', msg: `Hi there!\n\nFLASH DEAL ALERT!\n\nExclusive deals available for the next 24 hours only on Collabo.\n\nHurry — stock is limited!\n\n👉 Shop now: https://collabokart.com\n\nDon't miss out!\n\nTeam Collabo` },
                       ].map((t, i) => (
                         <button key={i} onClick={() => { setEmailSubject(t.subject); setEmailMessage(t.msg); }}
                           className="text-left px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:border-blue-400 hover:bg-blue-50/30 dark:hover:bg-blue-900/10 transition-all">

@@ -52,7 +52,7 @@ class Command(BaseCommand):
             msg = (
                 f"Hi {user.username}! 🛒 You left something behind on Collabo!\n\n"
                 f"Items in your cart:\n{item_lines}{more}\n\n"
-                f"Complete your purchase before they sell out 👉 collabo.co.in/#cart"
+                f"Complete your purchase before they sell out 👉 collabokart.com/#cart"
             )
             if _send_whatsapp(phone, msg):
                 sent += 1

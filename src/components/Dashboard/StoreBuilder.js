@@ -339,7 +339,7 @@ const StoreBuilder = ({ sellerId, sellerLabel, onClose }) => {
             </div>
             <p className="text-sm font-black text-gray-900 dark:text-white mt-2 truncate">{form.store_name || 'Store name'}</p>
             {form.store_tagline && <p className="text-[11px] text-gray-500 truncate">{form.store_tagline}</p>}
-            <p className="text-[10px] text-gray-400 mt-1.5 truncate">collabo.co.in/store/{form.store_slug || '...'}</p>
+            <p className="text-[10px] text-gray-400 mt-1.5 truncate">collabokart.com/store/{form.store_slug || '...'}</p>
           </div>
         </div>
       </div>

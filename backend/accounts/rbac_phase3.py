@@ -46,7 +46,7 @@ def resolve_frontend_base_url() -> str:
     base = (getattr(settings, 'FRONTEND_URL', '') or '').strip().rstrip('/')
     if not getattr(settings, 'DEBUG', False):
         if not base or 'localhost' in base or '127.0.0.1' in base:
-            return 'https://collabo.co.in'
+            return 'https://collabokart.com'
     return base or 'http://localhost:3000'
 
 

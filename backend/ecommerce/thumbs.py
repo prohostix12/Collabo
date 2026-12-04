@@ -1,4 +1,4 @@
-"""Small square product thumbnails served from collabo.co.in for use in emails.
+"""Small square product thumbnails served from collabokart.com for use in emails.
 
 Emails used to hot-link the supplier's image URL. That breaks when the supplier's site
 changes, blocks hot-linking or is slow, and base64 images can't be shown in email at all.
@@ -24,7 +24,7 @@ from .models import Product
 
 logger = logging.getLogger(__name__)
 
-SITE_URL = 'https://collabo.co.in'
+SITE_URL = 'https://collabokart.com'
 THUMB_SIZE = 128
 MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024
 FETCH_TIMEOUT = 8

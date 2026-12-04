@@ -152,6 +152,6 @@ def notify_order_cancelled(order):
         f"Hi {name}, your Collabo order *{order.order_id}* has been cancelled.\n\n"
         f"Reason: {getattr(order, 'cancel_reason', None) or 'Not specified'}\n\n"
         f"If you paid online, your refund will be processed in 5-7 business days. "
-        f"Need help? Visit collabo.co.in"
+        f"Need help? Visit collabokart.com"
     )
     _send_whatsapp(phone, msg)

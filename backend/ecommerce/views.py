@@ -4280,7 +4280,7 @@ def gupshup_webhook(request):
     """
     Receives Meta format (v3) delivery status callbacks from Gupshup/Meta Cloud API.
     Configured in Gupshup → Webhooks → Payload Format: Meta format (v3)
-    URL: https://collabo.co.in/api/ecommerce/gupshup/webhook/
+    URL: https://collabokart.com/api/ecommerce/gupshup/webhook/
     """
     if request.method == 'GET':
         return Response({'status': 'ok'})
