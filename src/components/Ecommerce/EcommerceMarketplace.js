@@ -4121,9 +4121,11 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   >
                     <ChevronRight className="w-3.5 h-3.5 rotate-180" />Back
                   </button>
-                  <span className="text-[10px] sm:text-xs font-bold text-slate-500">
-                    <span className="text-slate-950 dark:text-white font-extrabold">{filteredProducts.length}</span> Products
-                  </span>
+                  {isAdminUser && (
+                    <span className="text-[10px] sm:text-xs font-bold text-slate-500">
+                      <span className="text-slate-950 dark:text-white font-extrabold">{filteredProducts.length}</span> Products
+                    </span>
+                  )}
                 </div>
                 
                 {/* Mobile Filter & Sort row */}
