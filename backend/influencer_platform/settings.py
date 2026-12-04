@@ -277,6 +277,8 @@ ALLOWED_HOSTS = [
     'ec2-13-206-88-135.ap-south-1.compute.amazonaws.com',
     'collabo.co.in',
     'www.collabo.co.in',
+    'collabokart.com',
+    'www.collabokart.com',
 ]
 
 # CORS & CSRF Configuration (strict explicit allow-list when DEBUG=False)
@@ -290,6 +292,10 @@ CORS_ALLOWED_ORIGINS = [
     "http://www.collabo.co.in",
     "https://www.collabo.co.in",
     "http://13.206.88.135",
+    "http://collabokart.com",
+    "https://collabokart.com",
+    "http://www.collabokart.com",
+    "https://www.collabokart.com",
 ]
 CSRF_TRUSTED_ORIGINS = [
     "https://collabo-4q46.vercel.app",
@@ -299,6 +305,10 @@ CSRF_TRUSTED_ORIGINS = [
     "http://www.collabo.co.in",
     "https://www.collabo.co.in",
     "http://13.206.88.135",
+    "http://collabokart.com",
+    "https://collabokart.com",
+    "http://www.collabokart.com",
+    "https://www.collabokart.com",
 ]
 
 
