@@ -358,14 +358,17 @@ def mark_payment_completed(request, pk):
         'total_spend': float(company_profile.total_spend)
     })
 
+from accounts.rbac import require_rbac_permission
+
+
 class AdminCampaignListView(generics.ListAPIView):
     """Admin-only view to see ALL campaigns on the platform"""
     queryset = Campaign.objects.all().select_related('company')
     serializer_class = CampaignSerializer
-    permission_classes = [permissions.IsAdminUser]
+    permission_classes = [require_rbac_permission('marketing.view', 'marketing.manage', require_all=False)]
 
 class AdminCollaborationListView(generics.ListAPIView):
     """Admin-only view to see ALL active collaborations"""
     queryset = Collaboration.objects.all().select_related('request', 'direct_request')
     serializer_class = CollaborationSerializer
-    permission_classes = [permissions.IsAdminUser]
+    permission_classes = [require_rbac_permission('marketing.view', 'marketing.manage', require_all=False)]

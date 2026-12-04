@@ -231,16 +231,58 @@ class UserSerializer(serializers.ModelSerializer):
     # See UserRegistrationSerializer.phone — declared explicitly so a blank
     # value can be normalized to None before the uniqueness check runs.
     phone = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    is_super_admin = serializers.SerializerMethodField()
+    roles = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = ('id', 'email', 'username', 'user_type', 'phone', 'is_verified',
                  'created_at', 'influencer_profile', 'company_profile', 'seller_profile',
                  'approval_status', 'is_approved', 'rejection_reason', 'approval_shown',
-                 'reward_points', 'affiliate_code', 'is_staff')
+                 'reward_points', 'affiliate_code', 'is_staff',
+                 'is_super_admin', 'roles', 'permissions')
         read_only_fields = ('id', 'created_at', 'approval_status', 'is_approved',
                            'rejection_reason', 'approval_shown', 'user_type', 'affiliate_code',
-                           'is_staff')
+                           'is_staff', 'is_super_admin', 'roles', 'permissions')
+
+    def get_is_super_admin(self, obj):
+        from django.db.utils import OperationalError, ProgrammingError
+        from .rbac import is_admin_employee, is_super_admin
+        if not is_admin_employee(obj):
+            return False
+        try:
+            return is_super_admin(obj)
+        except (OperationalError, ProgrammingError):
+            return bool(getattr(obj, 'is_superuser', False))
+
+    def get_roles(self, obj):
+        from django.db.utils import OperationalError, ProgrammingError
+        from .rbac import get_user_roles, is_admin_employee
+        if not is_admin_employee(obj):
+            return []
+        try:
+            return [
+                {
+                    'id': r.id,
+                    'name': r.name,
+                    'slug': r.slug,
+                    'is_super_admin': r.is_super_admin,
+                }
+                for r in get_user_roles(obj)
+            ]
+        except (OperationalError, ProgrammingError):
+            return []
+
+    def get_permissions(self, obj):
+        from django.db.utils import OperationalError, ProgrammingError
+        from .rbac import get_user_permissions, is_admin_employee
+        if not is_admin_employee(obj):
+            return []
+        try:
+            return sorted(get_user_permissions(obj))
+        except (OperationalError, ProgrammingError):
+            return []
 
     def validate_phone(self, value):
         value = (value or '').strip()

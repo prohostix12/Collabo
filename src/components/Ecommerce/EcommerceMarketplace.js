@@ -1042,6 +1042,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [showAddressPicker, setShowAddressPicker] = useState(false);
   const addressAutoPicked = useRef(false);
   const [selectedPayment, setSelectedPayment] = useState('upi');
+  const [codOption, setCodOption] = useState('partial_cod'); // 'partial_cod' (₹100 online, no ₹50 fee) | 'full_cod' (+₹50 fee)
   const [couponCode, setCouponCode] = useState('');
   const [couponApplied, setCouponApplied] = useState(false);
   const [couponDiscount, setCouponDiscount] = useState(0);
@@ -2220,6 +2221,114 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     setCurrentView('listing');
   };
 
+  // Converse-style parabolic "Fly to Cart" animation
+  const [cartBounce, setCartBounce] = useState(false);
+  const lastClickOriginRef = useRef(null);
+
+  useEffect(() => {
+    const onPointerDown = (e) => {
+      const card = e.target?.closest?.('article, [class*="rounded-"]');
+      const cardImg = card?.querySelector?.('img');
+      if (cardImg) {
+        const r = cardImg.getBoundingClientRect();
+        if (r.width >= 40 && r.height >= 40 && r.width <= 420) {
+          lastClickOriginRef.current = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          return;
+        }
+      }
+      lastClickOriginRef.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
+    return () => window.removeEventListener('pointerdown', onPointerDown, { capture: true });
+  }, []);
+
+  const triggerFlyToCart = (imageUrl) => {
+    try {
+      const targets = Array.from(document.querySelectorAll('[data-cart-target]'));
+      const cartEl = targets.find((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      if (!cartEl) return;
+
+      const targetRect = cartEl.getBoundingClientRect();
+      const endX = targetRect.left + targetRect.width / 2;
+      const endY = targetRect.top + targetRect.height / 2;
+
+      const origin = lastClickOriginRef.current || { x: window.innerWidth / 2, y: window.innerHeight * 0.55 };
+      const startX = origin.x;
+      const startY = origin.y;
+
+      const size = 56;
+      const flyer = document.createElement('div');
+      flyer.style.position = 'fixed';
+      flyer.style.left = `${startX - size / 2}px`;
+      flyer.style.top = `${startY - size / 2}px`;
+      flyer.style.width = `${size}px`;
+      flyer.style.height = `${size}px`;
+      flyer.style.borderRadius = '14px';
+      flyer.style.overflow = 'hidden';
+      flyer.style.zIndex = '99999';
+      flyer.style.pointerEvents = 'none';
+      flyer.style.background = '#FFFFFF';
+      flyer.style.border = '2px solid #F26B3A';
+      flyer.style.boxShadow = '0 12px 28px -6px rgba(12, 37, 56, 0.32), 0 0 0 4px rgba(242, 107, 58, 0.16)';
+      flyer.style.willChange = 'transform, opacity';
+
+      if (imageUrl) {
+        const img = document.createElement('img');
+        img.src = imageUrl;
+        img.alt = '';
+        img.style.width = '100%';
+        img.style.height = '100%';
+        img.style.objectFit = 'cover';
+        flyer.appendChild(img);
+      } else {
+        flyer.style.background = '#F26B3A';
+      }
+
+      document.body.appendChild(flyer);
+
+      // Smooth quadratic Bezier parabolic arc that jumps upward and swoops into the cart icon
+      const dx = endX - startX;
+      const dy = endY - startY;
+      const arcLift = Math.min(180, Math.max(85, Math.abs(dx) * 0.28 + 70));
+      const ctrlX = dx * 0.45;
+      const ctrlY = Math.min(0, dy) - arcLift;
+
+      const steps = 14;
+      const keyframes = [];
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const inv = 1 - t;
+        const x = 2 * inv * t * ctrlX + t * t * dx;
+        const y = 2 * inv * t * ctrlY + t * t * dy;
+        const scale = t < 0.25 ? 1 + t * 0.6 : Math.max(0.2, 1.15 - (t - 0.25) * 1.28);
+        const rotate = t * (dx >= 0 ? 18 : -18);
+        const opacity = t > 0.85 ? Math.max(0, 1 - (t - 0.85) / 0.15) : 1;
+        keyframes.push({
+          transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)}) rotate(${rotate.toFixed(1)}deg)`,
+          opacity,
+          offset: t,
+        });
+      }
+
+      const anim = flyer.animate(keyframes, {
+        duration: 680,
+        easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
+        fill: 'forwards',
+      });
+
+      anim.onfinish = () => {
+        flyer.remove();
+        setCartBounce(true);
+        setTimeout(() => setCartBounce(false), 420);
+      };
+    } catch {
+      // Visual enhancement only
+    }
+  };
+
   // Add to Cart helper
   const addToCart = async (product, variant = null) => {
     if (!isLoggedIn) {
@@ -2235,6 +2344,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       showToast('That option is out of stock', 'error');
       return false;
     }
+    if (!product.has_variants && Number(product.stock || 0) <= 0) {
+      showToast('This product is currently out of stock', 'error');
+      return false;
+    }
+    // Launch the fly-to-cart animation immediately (0ms lag) while the API call runs in parallel
+    triggerFlyToCart(variant?.display_image || variant?.image || product?.image || product?.images?.[0]);
     try {
       const response = await api.post('/ecommerce/cart/add/', {
         product: product.id,
@@ -2636,9 +2751,17 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     </button>
                   )}
 
-                  <button onClick={() => setCurrentView('cart')} className="hidden md:block p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 relative">
+                  <button
+                    data-cart-target="desktop"
+                    onClick={() => setCurrentView('cart')}
+                    className={`hidden md:block p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 relative transition-transform duration-300 ${cartBounce ? 'scale-125 text-[#F26B3A] bg-orange-50 dark:bg-orange-950/40' : ''}`}
+                  >
                     <ShoppingCart className="w-4 h-4" />
-                    {cart.length > 0 && <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-orange-500 text-[10px] font-black text-white rounded-full flex items-center justify-center">{cart.reduce((s, i) => s + i.quantity, 0)}</span>}
+                    {cart.length > 0 && (
+                      <span className={`absolute -top-0.5 -right-0.5 w-4 h-4 bg-orange-500 text-[10px] font-black text-white rounded-full flex items-center justify-center transition-transform duration-300 ${cartBounce ? 'scale-125 ring-4 ring-orange-400/40' : ''}`}>
+                        {cart.reduce((s, i) => s + i.quantity, 0)}
+                      </span>
+                    )}
                   </button>
 
                   {(user?.is_staff || user?.user_type === 'admin') && (
@@ -4738,8 +4861,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   <div className="fixed bottom-0 left-0 right-0 md:sticky md:bottom-0 z-[60] bg-white dark:bg-slate-900 p-3 md:p-4 border-t border-slate-200/50 dark:border-slate-800/50 md:-mx-6 md:-mb-6 md:rounded-b-[28px] shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.1)] dark:shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.5)]">
                     <div className="flex gap-2 md:gap-3">
                       <button
-                        disabled={selectedProduct.has_variants && (!selectedVariant || !selectedVariant.is_in_stock)}
-                        onClick={async () => { const ok = await addToCart(selectedProduct, selectedVariant); if (ok) setCurrentView('cart'); }}
+                        disabled={selectedProduct.has_variants ? (!selectedVariant || !selectedVariant.is_in_stock) : Number(selectedProduct.stock || 0) <= 0}
+                        onClick={async () => { const ok = await addToCart(selectedProduct, selectedVariant); if (ok) setTimeout(() => setCurrentView('cart'), 720); }}
                         className="flex-1 bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 font-black text-xs md:text-[13px] uppercase tracking-widest py-3.5 md:py-4 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
                         <ShoppingCart className="w-4 h-4" /> Add to Cart
                       </button>
@@ -5356,27 +5479,111 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     <span>Payment Method</span>
                   </h3>
                   
+                  {(() => {
+                    const amtAfterPts = redeemPoints ? Math.max(0, cartTotal - Math.min(user?.reward_points || 0, cartTotal)) : cartTotal;
+                    const basePayable = redeemWallet ? Math.max(0, amtAfterPts - Math.min(walletData?.balance || 0, amtAfterPts)) : amtAfterPts;
+                    const codAllowed = basePayable >= 100;
+                    const canUsePartialCod = basePayable > 100;
+                    const effectivePayment = selectedPayment === 'cod' && !codAllowed ? 'upi' : selectedPayment;
+                    const effectiveCodOption = canUsePartialCod ? codOption : 'full_cod';
+                    const remainingOnDelivery = Math.max(0, basePayable - 100);
+                    const fullCodTotal = basePayable + 50;
+
+                    return (
                   <div className="space-y-3">
                     {[
-                      { id: 'upi', label: 'UPI (Paytm / GooglePay / PhonePe)', desc: 'Instant UPI link verification' },
-                      { id: 'card', label: 'Credit or Debit Card', desc: 'Secure encryption' },
-                      { id: 'cod', label: 'Cash on Delivery (COD)', desc: 'Pay with cash at door' }
+                      { id: 'upi', label: 'UPI (Paytm / GooglePay / PhonePe)', desc: 'Instant UPI link verification · No extra fee', disabled: false },
+                      { id: 'card', label: 'Credit or Debit Card', desc: 'Secure encryption · No extra fee', disabled: false },
+                      {
+                        id: 'cod',
+                        label: 'Cash on Delivery (COD)',
+                        desc: codAllowed
+                          ? '+₹50 COD fee (or pay ₹100 online now to waive ₹50)'
+                          : 'Unavailable for orders below ₹100 — please pay online',
+                        disabled: !codAllowed,
+                      }
                     ].map((pm) => (
                       <div 
                         key={pm.id}
-                        onClick={() => setSelectedPayment(pm.id)}
-                        className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${selectedPayment === pm.id ? 'border-orange-500 bg-orange-500/5' : 'border-slate-200 dark:border-slate-800'}`}
+                        onClick={() => { if (!pm.disabled) setSelectedPayment(pm.id); }}
+                        className={`p-4 rounded-2xl border transition-all flex items-center justify-between ${
+                          pm.disabled
+                            ? 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 opacity-55 cursor-not-allowed'
+                            : effectivePayment === pm.id
+                              ? 'border-orange-500 bg-orange-500/5 cursor-pointer'
+                              : 'border-slate-200 dark:border-slate-800 cursor-pointer'
+                        }`}
                       >
                         <div className="space-y-1">
                           <h4 className="font-extrabold text-xs dark:text-white">{pm.label}</h4>
                           <p className="text-[10px] text-slate-500 font-semibold">{pm.desc}</p>
                         </div>
-                        <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${selectedPayment === pm.id ? 'border-orange-500 bg-orange-500' : 'border-slate-350'}`}>
-                          {selectedPayment === pm.id && <span className="w-1.5 h-1.5 bg-white rounded-full" />}
+                        <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${!pm.disabled && effectivePayment === pm.id ? 'border-orange-500 bg-orange-500' : 'border-slate-350'}`}>
+                          {!pm.disabled && effectivePayment === pm.id && <span className="w-1.5 h-1.5 bg-white rounded-full" />}
                         </div>
                       </div>
                     ))}
+
+                    {effectivePayment === 'cod' && codAllowed && (
+                        <div className="mt-2 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-orange-200/70 dark:border-orange-900/40 space-y-2.5">
+                          <p className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
+                            Choose COD Payment Option
+                          </p>
+
+                          {canUsePartialCod ? (
+                            <div
+                              onClick={() => setCodOption('partial_cod')}
+                              className={`p-3.5 rounded-xl border cursor-pointer transition-all flex items-start justify-between gap-3 ${effectiveCodOption === 'partial_cod' ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'}`}
+                            >
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-extrabold text-xs text-slate-900 dark:text-white">
+                                    Pay ₹100 Online Now + ₹{remainingOnDelivery.toLocaleString()} on Delivery
+                                  </span>
+                                  <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500 text-white">
+                                    Save ₹50 · No COD Fee
+                                  </span>
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
+                                  Pay ₹100 advance via UPI/Card now and pay the remaining ₹{remainingOnDelivery.toLocaleString()} in cash at your door. The ₹50 COD fee is waived!
+                                </p>
+                              </div>
+                              <div className={`mt-0.5 w-4 h-4 shrink-0 rounded-full border flex items-center justify-center ${effectiveCodOption === 'partial_cod' ? 'border-emerald-500 bg-emerald-500' : 'border-slate-300'}`}>
+                                {effectiveCodOption === 'partial_cod' && <span className="w-1.5 h-1.5 bg-white rounded-full" />}
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-[10px] text-slate-500 font-semibold">
+                              Partial COD (₹100 online advance to waive ₹50 fee) is available on orders above ₹100.
+                            </p>
+                          )}
+
+                          <div
+                            onClick={() => setCodOption('full_cod')}
+                            className={`p-3.5 rounded-xl border cursor-pointer transition-all flex items-start justify-between gap-3 ${effectiveCodOption === 'full_cod' ? 'border-orange-500 bg-orange-500/10' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900'}`}
+                          >
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-extrabold text-xs text-slate-900 dark:text-white">
+                                  Full Cash on Delivery
+                                </span>
+                                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                  +₹50 COD Fee
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
+                                Pay full ₹{fullCodTotal.toLocaleString()} in cash at delivery (includes ₹50 COD handling fee).
+                              </p>
+                            </div>
+                            <div className={`mt-0.5 w-4 h-4 shrink-0 rounded-full border flex items-center justify-center ${effectiveCodOption === 'full_cod' ? 'border-orange-500 bg-orange-500' : 'border-slate-300'}`}>
+                              {effectiveCodOption === 'full_cod' && <span className="w-1.5 h-1.5 bg-white rounded-full" />}
+                            </div>
+                          </div>
+                        </div>
+                    )}
                   </div>
+                    );
+                  })()}
                 </div>
 
               </div>
@@ -5514,15 +5721,51 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         </>
                       );
                     })()}
+                    {selectedPayment === 'cod' && (() => {
+                      const amtAfterPts = redeemPoints ? Math.max(0, cartTotal - Math.min(user?.reward_points || 0, cartTotal)) : cartTotal;
+                      const basePayable = redeemWallet ? Math.max(0, amtAfterPts - Math.min(walletData?.balance || 0, amtAfterPts)) : amtAfterPts;
+                      if (basePayable < 100) return null;
+                      const isPartialCod = codOption === 'partial_cod' && basePayable > 100;
+                      return (
+                        <div className="flex justify-between">
+                          <span>COD Handling Fee</span>
+                          {isPartialCod ? (
+                            <span className="text-emerald-500 font-bold">FREE (₹50 saved)</span>
+                          ) : (
+                            <span className="text-amber-600 font-bold">+₹50</span>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <hr className="border-slate-100 dark:border-slate-800" />
-                    <div className="flex justify-between font-black text-sm text-slate-950 dark:text-white">
-                      <span>Grand Total</span>
-                      <span>₹{(() => {
-                        const amountAfterPoints = redeemPoints ? Math.max(0, cartTotal - Math.min(user?.reward_points || 0, cartTotal)) : cartTotal;
-                        const amountAfterWallet = redeemWallet ? Math.max(0, amountAfterPoints - Math.min(walletData?.balance || 0, amountAfterPoints)) : amountAfterPoints;
-                        return amountAfterWallet.toLocaleString();
-                      })()}</span>
-                    </div>
+                    {(() => {
+                      const amountAfterPoints = redeemPoints ? Math.max(0, cartTotal - Math.min(user?.reward_points || 0, cartTotal)) : cartTotal;
+                      const amountAfterWallet = redeemWallet ? Math.max(0, amountAfterPoints - Math.min(walletData?.balance || 0, amountAfterPoints)) : amountAfterPoints;
+                      const codAllowed = amountAfterWallet >= 100;
+                      const isPartialCod = selectedPayment === 'cod' && codAllowed && codOption === 'partial_cod' && amountAfterWallet > 100;
+                      const codFeeAmount = selectedPayment === 'cod' && codAllowed && !isPartialCod ? 50 : 0;
+                      const grandTotal = amountAfterWallet + codFeeAmount;
+                      return (
+                        <>
+                          <div className="flex justify-between font-black text-sm text-slate-950 dark:text-white">
+                            <span>Grand Total</span>
+                            <span>₹{grandTotal.toLocaleString()}</span>
+                          </div>
+                          {isPartialCod && (
+                            <div className="mt-2 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 space-y-1 text-[11px]">
+                              <div className="flex justify-between font-bold text-emerald-700 dark:text-emerald-300">
+                                <span>Pay Online Now (Advance)</span>
+                                <span>₹100</span>
+                              </div>
+                              <div className="flex justify-between font-bold text-slate-700 dark:text-slate-200">
+                                <span>Pay on Delivery (COD)</span>
+                                <span>₹{(grandTotal - 100).toLocaleString()}</span>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                     {cartDiscount > 0 && (
                       <p className="text-[10px] text-emerald-500 font-bold text-right">You save ₹{cartDiscount.toLocaleString()} on this order!</p>
                     )}
@@ -5548,14 +5791,19 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       const refMap = JSON.parse(localStorage.getItem('referral_map') || '{}');
                       const refCode = localStorage.getItem('referral_code') || '';
 
-                      if (selectedPayment === 'cod') {
-                        // Cash on Delivery direct placement
+                      const amountAfterPoints = redeemPoints ? Math.max(0, cartTotal - Math.min(user?.reward_points || 0, cartTotal)) : cartTotal;
+                      const baseFinalAmount = redeemWallet ? Math.max(0, amountAfterPoints - Math.min(walletData?.balance || 0, amountAfterPoints)) : amountAfterPoints;
+                      const codAllowed = baseFinalAmount >= 100;
+                      const isPartialCod = selectedPayment === 'cod' && codAllowed && codOption === 'partial_cod' && baseFinalAmount > 100;
+
+                      if (selectedPayment === 'cod' && codAllowed && !isPartialCod) {
+                        // Full Cash on Delivery direct placement (+₹50 COD fee calculated on backend)
                         setTimeout(async () => {
                           try {
                             const response = await api.post('/ecommerce/orders/', {
                               address: selectedAddrObj.id,
                               coupon_code: couponApplied ? couponCode : '',
-                              payment_method: selectedPayment,
+                              payment_method: 'cod',
                               referral_code: refCode,
                               referral_map: refMap,
                               selected_items: selectedCartItems,
@@ -5578,8 +5826,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           }
                         }, 50);
                       } else {
-                        // Razorpay Payment (Card / UPI) — load the SDK on demand, only when
-                        // actually needed, instead of on every single page load
+                        // Razorpay Payment (Card / UPI / Partial COD ₹100 Advance)
                         try {
                           if (!window.Razorpay) {
                             await new Promise((resolve) => {
@@ -5590,10 +5837,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                               document.body.appendChild(script);
                             });
                           }
-                          const amountAfterPoints = redeemPoints ? Math.max(0, cartTotal - Math.min(user?.reward_points || 0, cartTotal)) : cartTotal;
-                          const finalAmount = redeemWallet ? Math.max(0, amountAfterPoints - Math.min(walletData?.balance || 0, amountAfterPoints)) : amountAfterPoints;
+                          const razorpayChargeAmount = isPartialCod ? 100 : baseFinalAmount;
                           const orderRes = await api.post('/ecommerce/razorpay/create-order/', {
-                            amount: finalAmount
+                            amount: razorpayChargeAmount
                           });
 
                           // Never simulate a payment: if the server could not create a real
@@ -5602,7 +5848,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                             toast.error(
                               typeof window.Razorpay === 'undefined'
                                 ? 'Could not load the payment gateway. Check your connection and try again.'
-                                : 'Online payment is temporarily unavailable. Please choose Cash on Delivery.'
+                                : 'Online payment is temporarily unavailable. Please choose Full Cash on Delivery.'
                             );
                             setPlacingOrder(false);
                           } else {
@@ -5611,7 +5857,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                               amount: orderRes.data.amount,
                               currency: orderRes.data.currency,
                               name: 'Collabo',
-                              description: 'Secure Order Payment',
+                              description: isPartialCod ? 'Partial COD Advance Payment (₹100)' : 'Secure Order Payment',
                               image: '/collabo-logo.png',
                               order_id: orderRes.data.rzp_order_id,
                               handler: async function (responseRzp) {
@@ -5620,6 +5866,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                     razorpay_order_id: responseRzp.razorpay_order_id,
                                     razorpay_payment_id: responseRzp.razorpay_payment_id,
                                     razorpay_signature: responseRzp.razorpay_signature,
+                                    payment_method: isPartialCod ? 'partial_cod' : 'razorpay',
                                     address: selectedAddrObj.id,
                                     coupon_code: couponApplied ? couponCode : '',
                                     referral_code: refCode,
@@ -5635,7 +5882,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                   setSelectedCartItems([]);
                                   fetchCustomerOrders();
                                   setCurrentView('success');
-                                  toast.success('Payment successful!');
+                                  toast.success(isPartialCod ? '₹100 advance paid! Order placed (COD fee waived).' : 'Payment successful!');
                                 } catch (err) {
                                   console.error("Payment verification failed:", err);
                                   toast.error(err.response?.data?.error || "Payment verification failed");
@@ -5679,7 +5926,17 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                         Processing...
                       </>
-                    ) : 'Place Secure Order'}
+                    ) : (() => {
+                      const amtAfterPts = redeemPoints ? Math.max(0, cartTotal - Math.min(user?.reward_points || 0, cartTotal)) : cartTotal;
+                      const basePayable = redeemWallet ? Math.max(0, amtAfterPts - Math.min(walletData?.balance || 0, amtAfterPts)) : amtAfterPts;
+                      if (selectedPayment === 'cod' && basePayable >= 100 && codOption === 'partial_cod' && basePayable > 100) {
+                        return 'Pay ₹100 Now & Place Order';
+                      }
+                      if (selectedPayment === 'cod' && basePayable >= 100) {
+                        return `Place COD Order (₹${(basePayable + 50).toLocaleString()})`;
+                      }
+                      return 'Place Secure Order';
+                    })()}
                   </button>
                 </div>
               </div>
@@ -6512,7 +6769,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                             <span className="text-[10px] text-slate-500 font-semibold">{orderDate} • <span className="text-slate-700 dark:text-slate-300">₹{Number(ord.final_amount).toLocaleString()}</span></span>
                             {ord.payment_method === 'cod' && (
                               <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 uppercase tracking-wider">
-                                Cash on Delivery {ord.payment_status === 'pending' ? '• Pay on arrival' : '• Paid'}
+                                Cash on Delivery {Number(ord.cod_fee) > 0 ? `(incl. ₹${Number(ord.cod_fee)} COD fee)` : ''} {ord.payment_status === 'pending' ? '• Pay on arrival' : '• Paid'}
+                              </span>
+                            )}
+                            {ord.payment_method === 'partial_cod' && (
+                              <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 uppercase tracking-wider">
+                                Partial COD • ₹{Number(ord.online_paid_amount || 100).toLocaleString()} Paid Online • ₹{Number(ord.cod_remaining_amount || 0).toLocaleString()} Due on Delivery
                               </span>
                             )}
                           </div>
@@ -11375,7 +11637,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             <LayoutGrid className="w-5 h-5" />
             <span className="text-[10px] font-bold">Categories</span>
           </button>
-          <button onClick={() => setCurrentView('cart')} className={`relative flex flex-col items-center justify-center w-full h-full space-y-1 ${currentView === 'cart' ? 'text-orange-500' : 'text-slate-500 dark:text-slate-400'}`}>
+          <button data-cart-target="mobile" onClick={() => setCurrentView('cart')} className={`relative flex flex-col items-center justify-center w-full h-full space-y-1 transition-transform duration-300 ${cartBounce ? 'scale-115 text-[#F26B3A]' : currentView === 'cart' ? 'text-orange-500' : 'text-slate-500 dark:text-slate-400'}`}>
             <div className="relative">
               <ShoppingCart className="w-5 h-5" />
               {cart.length > 0 && <span className="absolute -top-1.5 -right-2.5 w-4 h-4 bg-orange-500 text-[9px] font-black text-white rounded-full flex items-center justify-center">{cart.reduce((s, i) => s + i.quantity, 0)}</span>}

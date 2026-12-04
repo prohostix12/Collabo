@@ -1,7 +1,8 @@
 from rest_framework import viewsets, status
 from rest_framework.response import Response
 from rest_framework.decorators import action
-from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.permissions import AllowAny
+from accounts.rbac import require_rbac_permission
 from .models import HeroContent, HeroCard, CatalogImage
 from .serializers import HeroContentSerializer, HeroCardSerializer, CatalogImageSerializer
 
@@ -9,7 +10,11 @@ class LandingContentViewSet(viewsets.ViewSet):
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [AllowAny()]
-        return [IsAdminUser()]
+        if self.request.method == 'DELETE':
+            return [require_rbac_permission('store_content.delete', 'store_content.manage', require_all=False)()]
+        if self.action == 'add_card':
+            return [require_rbac_permission('store_content.create', 'store_content.manage', require_all=False)()]
+        return [require_rbac_permission('store_content.edit', 'store_content.manage', require_all=False)()]
 
     def list(self, request):
         hero_content = HeroContent.objects.filter(is_active=True).first()

@@ -23,6 +23,7 @@ import BrandOutreach from './BrandOutreach';
 import StoreBuilder from './StoreBuilder';
 import AdminVariantManagement from './AdminVariantManagement';
 import AdminVariantHistory from './AdminVariantHistory';
+import RBACManagement from './RBACManagement';
 
 const AdminDashboard = () => {
   const { user } = useAuth();
@@ -91,20 +92,62 @@ const AdminDashboard = () => {
   const [rejectingProduct, setRejectingProduct] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
 
-  const tabs = [
-    { id: 'overview', label: 'Overview', icon: BarChart3 },
-    { id: 'users', label: 'User Management', icon: Users },
-    { id: 'seller-approvals', label: 'Seller Approvals', icon: Store },
-    { id: 'product-approvals', label: 'Product Approvals', icon: Package },
-    { id: 'variant-management', label: 'Variant Management', icon: Package },
-    { id: 'variant-history', label: 'Variant Change History', icon: Clock },
-    { id: 'seller-payouts', label: 'Seller Payouts', icon: DollarSign },
-    { id: 'store', label: 'Store Content', icon: ShoppingBag },
-    { id: 'support', label: 'Support Tickets', icon: AlertCircle },
-    { id: 'outreach', label: 'Brand Outreach', icon: Mail },
-    { id: 'payments', label: 'Payment Management', icon: DollarSign },
-    { id: 'settings', label: 'Platform Settings', icon: Settings },
+  const [rbacInfo, setRbacInfo] = useState({ loaded: false, isSuperAdmin: false, permissions: [], roles: [] });
+
+  useEffect(() => {
+    let mounted = true;
+    api.get('/auth/me/permissions/')
+      .then((res) => {
+        if (!mounted) return;
+        setRbacInfo({
+          loaded: true,
+          isSuperAdmin: Boolean(res.data?.is_super_admin),
+          permissions: Array.isArray(res.data?.permissions) ? res.data.permissions : [],
+          roles: Array.isArray(res.data?.roles) ? res.data.roles : [],
+        });
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setRbacInfo({
+          loaded: true,
+          isSuperAdmin: Boolean(user?.is_super_admin),
+          permissions: Array.isArray(user?.permissions) ? user.permissions : [],
+          roles: Array.isArray(user?.roles) ? user.roles : [],
+        });
+      });
+    return () => { mounted = false; };
+  }, [user]);
+
+  const hasAnyPerm = (required) => {
+    if (!required || required.length === 0) return true;
+    if (rbacInfo.isSuperAdmin) return true;
+    const set = new Set(rbacInfo.permissions);
+    return required.some((code) => set.has(code));
+  };
+
+  const allTabs = [
+    { id: 'overview', label: 'Overview', icon: BarChart3, perms: ['analytics.view', 'analytics.manage'] },
+    { id: 'users', label: 'User Management', icon: Users, perms: ['users.view', 'customers.view', 'users.manage'] },
+    { id: 'seller-approvals', label: 'Seller Approvals', icon: Store, perms: ['sellers.view', 'sellers.approve', 'sellers.manage'] },
+    { id: 'product-approvals', label: 'Product Approvals', icon: Package, perms: ['products.view', 'products.approve', 'products.manage'] },
+    { id: 'variant-management', label: 'Variant Management', icon: Package, perms: ['products.view', 'inventory.view', 'products.manage', 'inventory.manage'] },
+    { id: 'variant-history', label: 'Variant Change History', icon: Clock, perms: ['audit_logs.view', 'products.view', 'inventory.view'] },
+    { id: 'seller-payouts', label: 'Seller Payouts', icon: DollarSign, perms: ['payouts.view', 'finance.view', 'payouts.manage'] },
+    { id: 'store', label: 'Store Content', icon: ShoppingBag, perms: ['store_content.view', 'store_content.edit', 'store_content.manage'] },
+    { id: 'support', label: 'Support Tickets', icon: AlertCircle, perms: ['support.view', 'support.edit', 'support.manage'] },
+    { id: 'outreach', label: 'Brand Outreach', icon: Mail, perms: ['marketing.view', 'marketing.manage'] },
+    { id: 'payments', label: 'Payment Management', icon: DollarSign, perms: ['finance.view', 'payouts.view', 'finance.manage'] },
+    { id: 'rbac', label: 'RBAC & Access', icon: Shield, perms: ['roles.view', 'roles.manage', 'users.manage', 'audit_logs.view', 'payouts.approve'] },
+    { id: 'settings', label: 'Platform Settings', icon: Settings, perms: ['settings.view', 'settings.edit', 'settings.manage', 'finance.manage'] },
   ];
+
+  const tabs = rbacInfo.loaded ? allTabs.filter((t) => hasAnyPerm(t.perms)) : [];
+
+  useEffect(() => {
+    if (rbacInfo.loaded && tabs.length > 0 && !tabs.some((t) => t.id === activeTab)) {
+      setActiveTab(tabs[0].id);
+    }
+  }, [rbacInfo.loaded, tabs, activeTab]);
 
   const [overview, setOverview] = useState(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
@@ -142,17 +185,15 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => {
-    if (activeTab === 'overview') {
+    if (!rbacInfo.loaded) return;
+    if (activeTab === 'overview' && hasAnyPerm(['analytics.view', 'analytics.manage'])) {
       fetchOverview();
-    } else if (activeTab === 'approvals') {
-      fetchAnalytics();
-      fetchInfluencers(approvalTab);
     } else if (activeTab === 'seller-approvals') {
       fetchSellers(sellerTab);
     } else if (activeTab === 'product-approvals') {
       fetchProducts(productTab);
     }
-  }, [activeTab, approvalTab, sellerTab, productTab]);
+  }, [rbacInfo.loaded, activeTab, sellerTab, productTab]);
 
   const fetchAnalytics = async () => {
     try {
@@ -364,7 +405,7 @@ const AdminDashboard = () => {
                 </div>
                 <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100">Live</span>
               </div>
-              <h3 className="text-sm font-semibold text-gray-900 mb-1">Collabo Portal</h3>
+              <h3 className="text-sm font-semibold text-gray-900 mb-1">Collabo CFO</h3>
               <p className="text-[11px] text-gray-400 leading-relaxed mb-4">
                 Creator networks, approvals, payouts, support tickets & platform config.
               </p>
@@ -381,7 +422,7 @@ const AdminDashboard = () => {
                 </div>
                 <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 border border-gray-200">Store</span>
               </div>
-              <h3 className="text-sm font-semibold text-gray-900 mb-1">Collabo Store</h3>
+              <h3 className="text-sm font-semibold text-gray-900 mb-1">Collabo CEO</h3>
               <p className="text-[11px] text-gray-400 leading-relaxed mb-4">
                 Inventory, orders, sales metrics, categories & store configuration.
               </p>
@@ -436,7 +477,13 @@ const AdminDashboard = () => {
       {/* Tab Navigation */}
       <nav className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-10">
         <div className="flex items-center gap-0.5 px-3 py-1.5 overflow-x-auto no-scrollbar">
-          {tabs.map((tab) => {
+          {!rbacInfo.loaded ? (
+            <div className="flex items-center gap-2 py-1" data-testid="rbac-tabs-loading" aria-label="Loading permissions">
+              <span className="h-6 w-20 rounded-md bg-gray-200 dark:bg-gray-700 animate-pulse" />
+              <span className="h-6 w-24 rounded-md bg-gray-200 dark:bg-gray-700 animate-pulse" />
+              <span className="h-6 w-20 rounded-md bg-gray-200 dark:bg-gray-700 animate-pulse" />
+            </div>
+          ) : tabs.map((tab) => {
             const IconComponent = tab.icon;
             return (
               <button key={tab.id} onClick={() => setActiveTab(tab.id)}
@@ -505,82 +552,6 @@ const AdminDashboard = () => {
 
         {activeTab === 'users' && (
           <UserManagement />
-        )}
-
-        {activeTab === 'approvals' && (
-          <div className="space-y-3">
-            {/* Stats */}
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-              {[
-                { label: 'Total', value: analytics.total_influencers, icon: Users },
-                { label: 'Pending', value: analytics.pending, icon: Clock },
-                { label: 'Approved', value: analytics.approved, icon: UserCheck },
-                { label: 'Rejected', value: analytics.rejected, icon: UserX },
-                { label: 'Approval Rate', value: `${approvalRate}%`, icon: TrendingUp },
-              ].map((s) => (
-                <div key={s.label} className="bg-white dark:bg-gray-800 rounded-xl p-3.5 border border-gray-200 dark:border-gray-700">
-                  <div className="flex items-center justify-between mb-2">
-                    <s.icon className="w-4 h-4 text-gray-400" />
-                  </div>
-                  <p className="text-lg font-bold text-gray-900 dark:text-white">{s.value}</p>
-                  <p className="text-[10px] text-gray-500 mt-0.5">{s.label}</p>
-                </div>
-              ))}
-            </div>
-
-            {/* Table */}
-            <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 border-b border-gray-100 dark:border-gray-700">
-                <div className="flex items-center gap-1">
-                  {['pending', 'approved', 'rejected'].map((tab) => (
-                    <button key={tab} onClick={() => setApprovalTab(tab)}
-                      className={`px-3 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
-                        approvalTab === tab ? 'bg-gray-900 dark:bg-gray-600 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'
-                      }`}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</button>
-                  ))}
-                  <button onClick={() => setShowCreateModal(true)}
-                    className="ml-2 px-2.5 py-1.5 text-[10px] font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600 rounded-md transition-colors">
-                    + Create
-                  </button>
-                </div>
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 w-3 h-3" />
-                  <input type="text" placeholder="Search..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-8 pr-3 py-1.5 border border-gray-200 dark:border-gray-700 rounded-lg text-[11px] bg-white dark:bg-gray-800 focus:outline-none focus:ring-1 focus:ring-gray-400 w-48" />
-                </div>
-              </div>
-
-              {loading ? (
-                <div className="flex justify-center py-10">
-                  <div className="w-5 h-5 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
-                </div>
-              ) : filteredInfluencers.length === 0 ? (
-                <div className="text-center py-10 text-[11px] text-gray-400">No {approvalTab} influencers found</div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left">
-                    <thead>
-                      <tr className="border-b border-gray-100 dark:border-gray-700">
-                        {['Profile', 'Email', 'Followers', 'Category', 'Joined', 'Status', 'Actions'].map(h => (
-                          <th key={h} className="px-4 py-2.5 text-[10px] font-medium text-gray-500 uppercase tracking-wider">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <AnimatePresence>
-                        {filteredInfluencers.map((influencer, index) => (
-                          <InfluencerRow key={influencer.id} influencer={influencer} index={index}
-                            onApprove={() => openConfirmModal(influencer, 'approve')}
-                            onReject={() => openConfirmModal(influencer, 'reject')}
-                            activeTab={approvalTab} />
-                        ))}
-                      </AnimatePresence>
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
         )}
 
         {activeTab === 'seller-approvals' && editingStoreSeller && (
@@ -740,17 +711,17 @@ const AdminDashboard = () => {
 
         {activeTab === 'variant-management' && (
           <>
-            {user?.is_staff || user?.user_type === 'admin'
+            {rbacInfo.loaded && hasAnyPerm(['products.view', 'inventory.view', 'products.manage', 'inventory.manage'])
               ? <AdminVariantManagement />
-              : <div className="p-4 text-center text-gray-500">Access denied. Admins only.</div>}
+              : <div className="p-4 text-center text-gray-500">Access denied. Required permission missing.</div>}
           </>
         )}
 
         {activeTab === 'variant-history' && (
           <>
-            {user?.is_staff || user?.user_type === 'admin'
+            {rbacInfo.loaded && hasAnyPerm(['audit_logs.view', 'products.view', 'inventory.view'])
               ? <AdminVariantHistory />
-              : <div className="p-4 text-center text-gray-500">Access denied. Admins only.</div>}
+              : <div className="p-4 text-center text-gray-500">Access denied. Required permission missing.</div>}
           </>
         )}
 
@@ -769,18 +740,22 @@ const AdminDashboard = () => {
 
         {activeTab === 'outreach' && (
           <>
-            {user?.is_staff || user?.user_type === 'admin'
+            {rbacInfo.loaded && hasAnyPerm(['marketing.view', 'marketing.manage'])
               ? <BrandOutreach />
-              : <div className="p-4 text-center text-gray-500">Access denied. Admins only.</div>}
+              : <div className="p-4 text-center text-gray-500">Access denied. Required permission missing.</div>}
           </>
         )}
 
         {activeTab === 'store' && (
           <>
-            {user?.is_staff || user?.user_type === 'admin'
+            {rbacInfo.loaded && hasAnyPerm(['store_content.view', 'store_content.edit', 'store_content.manage'])
               ? <StoreContentEditor />
-              : <div className="p-4 text-center text-gray-500">Access denied. Admins only.</div>}
+              : <div className="p-4 text-center text-gray-500">Access denied. Required permission missing.</div>}
           </>
+        )}
+
+        {activeTab === 'rbac' && (
+          <RBACManagement />
         )}
 
         {activeTab === 'settings' && (

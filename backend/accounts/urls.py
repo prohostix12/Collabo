@@ -1,5 +1,5 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
+from .rbac_views import SafeTokenRefreshView
 from .views import (
     RegisterView, LoginView, ProfileView,
     InfluencerProfileView, CompanyProfileView,
@@ -18,11 +18,38 @@ from .views import (
     suspend_seller, reactivate_seller, set_seller_commission,
     seller_audit_log, admin_convert_to_influencer, StorefrontView, AdminSellerStoreView,
 )
+from .rbac_views import (
+    CurrentUserPermissionsView,
+    EmployeeAccountStatusView,
+    EmployeeAssignRolesView,
+    EmployeeInvitationAcceptView,
+    EmployeeInvitationCancelView,
+    EmployeeInvitationListCreateView,
+    EmployeeInvitationResendView,
+    EmployeeRevokeRoleView,
+    EmployeeRoleListView,
+    EmployeeRoleStatusView,
+    EmployeeSessionListView,
+    EmployeeSessionRevokeView,
+    EmployeeSessionsRevokeAllView,
+    PermissionListView,
+    RBACAuditLogListView,
+    RoleDetailView,
+    RoleListCreateView,
+    RolePermissionsGrantView,
+    RolePermissionsListView,
+    RolePermissionsRevokeView,
+    RoleStatusView,
+    SensitiveApprovalApproveView,
+    SensitiveApprovalCancelView,
+    SensitiveApprovalListCreateView,
+    SensitiveApprovalRejectView,
+)
 
 urlpatterns = [
     path('register/', RegisterView.as_view(), name='register'),
     path('login/', LoginView.as_view(), name='login'),
-    path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('token/refresh/', SafeTokenRefreshView.as_view(), name='token_refresh'),
     path('profile/', ProfileView.as_view(), name='profile'),
     path('influencer-profile/', InfluencerProfileView.as_view(), name='influencer-profile'),
     path('company-profile/', CompanyProfileView.as_view(), name='company-profile'),
@@ -69,4 +96,33 @@ urlpatterns = [
     
     # Admin password reset
     path('admin/reset-password/<int:user_id>/', admin_reset_password, name='admin-reset-password'),
+
+    # Current user RBAC permissions
+    path('me/permissions/', CurrentUserPermissionsView.as_view(), name='me-permissions'),
+
+    # RBAC Admin APIs
+    path('admin/rbac/roles/', RoleListCreateView.as_view(), name='rbac-roles-list-create'),
+    path('admin/rbac/roles/<int:role_id>/', RoleDetailView.as_view(), name='rbac-role-detail'),
+    path('admin/rbac/roles/<int:role_id>/status/', RoleStatusView.as_view(), name='rbac-role-status'),
+    path('admin/rbac/roles/<int:role_id>/permissions/', RolePermissionsListView.as_view(), name='rbac-role-permissions'),
+    path('admin/rbac/roles/<int:role_id>/permissions/grant/', RolePermissionsGrantView.as_view(), name='rbac-role-permissions-grant'),
+    path('admin/rbac/roles/<int:role_id>/permissions/revoke/', RolePermissionsRevokeView.as_view(), name='rbac-role-permissions-revoke'),
+    path('admin/rbac/permissions/', PermissionListView.as_view(), name='rbac-permissions-list'),
+    path('admin/rbac/employees/', EmployeeRoleListView.as_view(), name='rbac-employees-list'),
+    path('admin/rbac/employees/<int:user_id>/roles/', EmployeeAssignRolesView.as_view(), name='rbac-employee-assign-roles'),
+    path('admin/rbac/employees/<int:user_id>/roles/<int:role_id>/', EmployeeRevokeRoleView.as_view(), name='rbac-employee-revoke-role'),
+    path('admin/rbac/employees/<int:user_id>/roles/<int:role_id>/status/', EmployeeRoleStatusView.as_view(), name='rbac-employee-role-status'),
+    path('admin/rbac/employees/<int:user_id>/status/', EmployeeAccountStatusView.as_view(), name='rbac-employee-status'),
+    path('admin/rbac/employees/<int:user_id>/sessions/', EmployeeSessionListView.as_view(), name='rbac-employee-sessions'),
+    path('admin/rbac/employees/<int:user_id>/sessions/<uuid:session_id>/revoke/', EmployeeSessionRevokeView.as_view(), name='rbac-employee-session-revoke'),
+    path('admin/rbac/employees/<int:user_id>/sessions/revoke-all/', EmployeeSessionsRevokeAllView.as_view(), name='rbac-employee-sessions-revoke-all'),
+    path('admin/rbac/invitations/', EmployeeInvitationListCreateView.as_view(), name='rbac-invitations'),
+    path('admin/rbac/invitations/<int:invitation_id>/resend/', EmployeeInvitationResendView.as_view(), name='rbac-invitation-resend'),
+    path('admin/rbac/invitations/<int:invitation_id>/cancel/', EmployeeInvitationCancelView.as_view(), name='rbac-invitation-cancel'),
+    path('invitations/accept/', EmployeeInvitationAcceptView.as_view(), name='rbac-invitation-accept'),
+    path('admin/rbac/approvals/', SensitiveApprovalListCreateView.as_view(), name='rbac-approvals'),
+    path('admin/rbac/approvals/<int:approval_id>/approve/', SensitiveApprovalApproveView.as_view(), name='rbac-approval-approve'),
+    path('admin/rbac/approvals/<int:approval_id>/reject/', SensitiveApprovalRejectView.as_view(), name='rbac-approval-reject'),
+    path('admin/rbac/approvals/<int:approval_id>/cancel/', SensitiveApprovalCancelView.as_view(), name='rbac-approval-cancel'),
+    path('admin/rbac/audit-logs/', RBACAuditLogListView.as_view(), name='rbac-audit-logs'),
 ]

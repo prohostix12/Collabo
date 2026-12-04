@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.authentication import JWTAuthentication
@@ -40,6 +41,9 @@ class SafeJWTAuthentication(JWTAuthentication):
                 return None
             if timezone.now() - session.last_active_at > _ACTIVITY_TOUCH_INTERVAL:
                 UserSession.objects.filter(pk=session.pk).update(last_active_at=timezone.now())
+        elif getattr(settings, 'JWT_REQUIRE_SESSION_ID', False):
+            # Strict mode (opt-in after legacy rollout window): reject tokens lacking session_id
+            return None
 
         return user, validated_token
 
