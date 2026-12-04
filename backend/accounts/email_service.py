@@ -27,7 +27,7 @@ Your account is now ready. Here's what you can do:
 
 You've received 10 reward points as a welcome bonus!
 
-Start shopping: https://collabo.co.in
+Start shopping: https://collabokart.com
 
 Happy Shopping,
 Team Collabo
@@ -58,7 +58,7 @@ Team Collabo
               <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:24px;">
                 <tr>
                   <td valign="middle" style="padding-right:9px;">
-                    <img src="https://collabo.co.in/favicon-192.png" alt="Collabo" width="26" height="26" style="display:block;border:0;width:26px;height:26px;" />
+                    <img src="https://collabokart.com/favicon-192.png" alt="Collabo" width="26" height="26" style="display:block;border:0;width:26px;height:26px;" />
                   </td>
                   <td valign="middle" style="font-size:19px;font-weight:800;color:#0B353B;letter-spacing:-0.4px;">
                     Collabo
@@ -133,7 +133,7 @@ Team Collabo
           <!-- Single Clean CTA -->
           <tr>
             <td style="padding:0 36px 32px 36px;">
-              <a href="https://collabo.co.in" style="display:inline-block;padding:13px 30px;background-color:#F26B3A;color:#FFFFFF !important;text-decoration:none;border-radius:11px;font-weight:700;font-size:14px;letter-spacing:0.1px;">
+              <a href="https://collabokart.com" style="display:inline-block;padding:13px 30px;background-color:#F26B3A;color:#FFFFFF !important;text-decoration:none;border-radius:11px;font-weight:700;font-size:14px;letter-spacing:0.1px;">
                 Start Shopping &rarr;
               </a>
             </td>
@@ -146,7 +146,7 @@ Team Collabo
                 Need help? Reply or write to <a href="mailto:support@collabo.co.in" style="color:#1B6B6B;font-weight:600;text-decoration:none;">support@collabo.co.in</a>
               </p>
               <p style="margin:0;font-size:11.5px;color:#94A3B8;">
-                Team Collabo &bull; <a href="https://collabo.co.in" style="color:#94A3B8;text-decoration:none;">collabo.co.in</a>
+                Team Collabo &bull; <a href="https://collabokart.com" style="color:#94A3B8;text-decoration:none;">collabokart.com</a>
               </p>
             </td>
           </tr>

@@ -329,8 +329,8 @@ else:
 
 
 
-# Frontend URL for password reset and invitation links — defaults safely to https://collabo.co.in in production
-FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:3000' if DEBUG else 'https://collabo.co.in')
+# Frontend URL for password reset and invitation links — defaults safely to https://collabokart.com in production
+FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:3000' if DEBUG else 'https://collabokart.com')
 
 # Gupshup WhatsApp / SMS
 GUPSHUP_API_KEY = config('GUPSHUP_API_KEY', default='')

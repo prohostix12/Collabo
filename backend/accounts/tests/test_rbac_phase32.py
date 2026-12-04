@@ -344,7 +344,7 @@ class RBACPhase32RemediationTestCase(APITestCase):
     # ------------------------------------------------------------------
     @override_settings(DEBUG=False, FRONTEND_URL='http://localhost:3000')
     def test_m2_production_frontend_url_never_emits_localhost(self):
-        self.assertEqual(resolve_frontend_base_url(), 'https://collabo.co.in')
+        self.assertEqual(resolve_frontend_base_url(), 'https://collabokart.com')
 
     def test_m2_token_refresh_validates_session_and_legacy_migration(self):
         # 1. Session-bound refresh token rejected immediately after session revocation
