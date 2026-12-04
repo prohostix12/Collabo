@@ -501,6 +501,10 @@ const RBACManagement = () => {
       fetchInvitations();
     } catch (err) {
       toast.error(apiErr(err, 'Failed to cancel invitation'));
+      // The rejection usually means this invitation's real status has moved on
+      // since the list was last fetched (e.g. it was just accepted elsewhere) —
+      // refresh so the stale badge doesn't keep contradicting the error message.
+      fetchInvitations({ silent: true });
     }
   };
 
