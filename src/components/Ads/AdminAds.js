@@ -3,6 +3,7 @@ import { Activity, Check, X, Pause, BarChart3, Save, RefreshCw, Pencil } from 'l
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import toast from 'react-hot-toast';
 import api from '../../services/api';
+import DatePicker from './DatePicker';
 
 const fmt = (n) => Number(n || 0).toLocaleString('en-IN');
 const errMsg = (e, fb) => e?.response?.data?.error || e?.response?.data?.detail
@@ -319,8 +320,12 @@ const AdminAds = () => {
             <label className="block text-[11px] font-bold">Daily budget (credits)
               <input type="number" min="1" value={editing.daily_budget_credits ?? ''} onChange={e => setEditing({ ...editing, daily_budget_credits: e.target.value })} placeholder="No limit" className="mt-1 w-full border border-gray-200 rounded-lg px-2.5 py-2 text-xs font-normal" /></label>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-[11px] font-bold">Start<input type="date" value={editing.start_date || ''} onChange={e => setEditing({ ...editing, start_date: e.target.value })} className="mt-1 w-full border border-gray-200 rounded-lg px-2 py-2 text-xs font-normal" /></label>
-              <label className="block text-[11px] font-bold">End<input type="date" value={editing.end_date || ''} onChange={e => setEditing({ ...editing, end_date: e.target.value })} className="mt-1 w-full border border-gray-200 rounded-lg px-2 py-2 text-xs font-normal" /></label>
+              <div className="text-[11px] font-bold">Start
+                <div className="mt-1"><DatePicker value={editing.start_date || ''} onChange={v => setEditing(e => ({ ...e, start_date: v }))} placeholder="No start date" /></div>
+              </div>
+              <div className="text-[11px] font-bold">End
+                <div className="mt-1"><DatePicker value={editing.end_date || ''} onChange={v => setEditing(e => ({ ...e, end_date: v }))} min={editing.start_date || undefined} placeholder="No end date" /></div>
+              </div>
             </div>
             <label className="block text-[11px] font-bold">Note shown to the seller
               <input maxLength={255} value={editing.rejection_reason || ''} onChange={e => setEditing({ ...editing, rejection_reason: e.target.value })} className="mt-1 w-full border border-gray-200 rounded-lg px-2.5 py-2 text-xs font-normal" /></label>
