@@ -15,7 +15,7 @@ export const todayStr = () => toStr(new Date());
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const POPUP_W = 288;
-const POPUP_H = 340;
+const POPUP_H = 360;   // typical height, only used to pick above/below
 
 /**
  * Rounded calendar dropdown that replaces the browser's native date popup
@@ -25,7 +25,7 @@ const POPUP_H = 340;
 const DatePicker = ({ value, onChange, min, max, placeholder = 'Select date', className = '' }) => {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => parse(value) || new Date());
-  const [pos, setPos] = useState({ top: 0, left: 0 });
+  const [pos, setPos] = useState({ left: 0 });
   const btnRef = useRef(null);
   const popRef = useRef(null);
   const selected = parse(value);
@@ -35,13 +35,21 @@ const DatePicker = ({ value, onChange, min, max, placeholder = 'Select date', cl
 
   useEffect(() => { if (open) setView(parse(value) || new Date()); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Anchor the popup to the field itself (top edge when opening downward,
+  // bottom edge when opening upward) so it always sits snugly against the
+  // input no matter its real height, and never runs off-screen.
   useLayoutEffect(() => {
     if (!open || !btnRef.current) return;
     const r = btnRef.current.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom;
-    const top = below >= POPUP_H + 8 || r.top < POPUP_H + 8 ? r.bottom + 6 : r.top - POPUP_H - 6;
+    const gap = 6;
+    const below = window.innerHeight - r.bottom - gap - 8;
+    const above = r.top - gap - 8;
     const left = Math.max(8, Math.min(r.left, window.innerWidth - POPUP_W - 8));
-    setPos({ top, left });
+    if (below >= POPUP_H || below >= above) {
+      setPos({ left, top: r.bottom + gap, maxHeight: Math.max(below, 200) });
+    } else {
+      setPos({ left, bottom: window.innerHeight - r.top + gap, maxHeight: Math.max(above, 200) });
+    }
   }, [open]);
 
   useEffect(() => {
@@ -85,7 +93,7 @@ const DatePicker = ({ value, onChange, min, max, placeholder = 'Select date', cl
       {open && createPortal(
         <div
           ref={popRef}
-          style={{ position: 'fixed', top: pos.top, left: pos.left, width: POPUP_W, zIndex: 10050 }}
+          style={{ position: 'fixed', top: pos.top, bottom: pos.bottom, left: pos.left, width: POPUP_W, maxHeight: pos.maxHeight, overflowY: 'auto', zIndex: 10050 }}
           className="bg-white dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-2xl shadow-2xl p-3 normal-case"
         >
           <div className="flex items-center justify-between mb-2">
