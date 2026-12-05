@@ -3069,7 +3069,7 @@ const SellerDashboard = () => {
       )}
 
       {activeTab === 'ads' && (
-        <SellerAds products={products} storeName={user?.seller_profile?.store_name || ''} />
+        <SellerAds sellerId={user?.id} storeName={user?.seller_profile?.store_name || ''} />
       )}
 
       {activeTab === 'payouts' && (
