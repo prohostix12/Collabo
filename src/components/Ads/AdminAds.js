@@ -309,7 +309,7 @@ const AdminAds = () => {
       )}
 
       {editing && (
-        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4" onClick={() => setEditing(null)}>
+        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="flex justify-between items-center"><h3 className="text-sm font-extrabold">Edit ad</h3><button onClick={() => setEditing(null)}><X className="w-4 h-4" /></button></div>
             <p className="text-[11px] text-gray-500">{editing.campaign.product_name} · {editing.campaign.seller_name}</p>
@@ -334,7 +334,7 @@ const AdminAds = () => {
       )}
       {analyticsFor && <Analytics campaign={analyticsFor} onClose={() => setAnalyticsFor(null)} />}
       {rejecting && (
-        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4" onClick={() => setRejecting(null)}>
+        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 space-y-3" onClick={e => e.stopPropagation()}>
             <h3 className="text-sm font-extrabold">Reject this ad?</h3>
             <p className="text-[11px] text-gray-500">The seller will see your reason.</p>
@@ -345,7 +345,7 @@ const AdminAds = () => {
         </div>
       )}
       {adjust && (
-        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4" onClick={() => setAdjust(null)}>
+        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 space-y-3" onClick={e => e.stopPropagation()}>
             <h3 className="text-sm font-extrabold">Adjust credits</h3><p className="text-[11px] text-gray-500">{adjust.seller} — use a negative number to remove credits. Recorded in the credit history with your name.</p>
             <input type="number" value={adjust.credits} onChange={e => setAdjust({ ...adjust, credits: e.target.value })} className="w-full border border-gray-200 rounded-lg p-2 text-xs" placeholder="e.g. 500 or -200" />

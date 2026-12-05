@@ -390,7 +390,7 @@ const SellerAds = ({ sellerId, storeName = '' }) => {
       )}
 
       {showNew && (
-        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4" onClick={() => setShowNew(false)}>
+        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
           <form onSubmit={createCampaign} onClick={e => e.stopPropagation()} className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl max-w-md w-full p-5 space-y-3">
             <div className="flex justify-between items-center"><h3 className="text-sm font-extrabold">Create an ad</h3><button type="button" onClick={() => setShowNew(false)}><X className="w-4 h-4" /></button></div>
             <div className="text-[10px] font-bold text-slate-500 uppercase">Product
@@ -415,7 +415,7 @@ const SellerAds = ({ sellerId, storeName = '' }) => {
       )}
 
       {showBuy && (
-        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4" onClick={() => !paying && setShowBuy(false)}>
+        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
           <div onClick={e => e.stopPropagation()} className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl max-w-md w-full p-5 space-y-3">
             <div className="flex justify-between items-center"><h3 className="text-sm font-extrabold">Buy ad credits</h3><button onClick={() => !paying && setShowBuy(false)}><X className="w-4 h-4" /></button></div>
             <div className="flex flex-wrap gap-1.5">{[1000, 5000, 10000, 25000, 50000].map(n => (
