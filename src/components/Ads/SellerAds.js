@@ -3,6 +3,7 @@ import { Megaphone, Wallet, MousePointerClick, Eye, Percent, Plus, Pause, Play, 
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import toast from 'react-hot-toast';
 import api from '../../services/api';
+import DatePicker, { todayStr } from './DatePicker';
 
 const STATUS = {
   pending: ['Pending approval', 'bg-amber-50 text-amber-700 border-amber-200'],
@@ -405,8 +406,12 @@ const SellerAds = ({ sellerId, storeName = '' }) => {
               <input type="number" min="1" value={newForm.daily_budget_credits} onChange={e => setNewForm({ ...newForm, daily_budget_credits: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white dark:bg-gray-900" placeholder="No limit" />
             </label>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-[10px] font-bold text-slate-500 uppercase">Start <input type="date" value={newForm.start_date} onChange={e => setNewForm({ ...newForm, start_date: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-lg px-2 py-2 text-xs bg-white dark:bg-gray-900" /></label>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase">End <input type="date" value={newForm.end_date} onChange={e => setNewForm({ ...newForm, end_date: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-lg px-2 py-2 text-xs bg-white dark:bg-gray-900" /></label>
+              <div className="text-[10px] font-bold text-slate-500 uppercase">Start
+                <div className="mt-1"><DatePicker value={newForm.start_date} onChange={v => setNewForm(f => ({ ...f, start_date: v, end_date: f.end_date && v && f.end_date < v ? '' : f.end_date }))} min={todayStr()} placeholder="Today" /></div>
+              </div>
+              <div className="text-[10px] font-bold text-slate-500 uppercase">End
+                <div className="mt-1"><DatePicker value={newForm.end_date} onChange={v => setNewForm(f => ({ ...f, end_date: v }))} min={newForm.start_date || todayStr()} placeholder="No end date" /></div>
+              </div>
             </div>
             {config?.require_ad_approval && <p className="text-[10px] text-slate-400">New ads are reviewed by Collabo before they go live.</p>}
             <button disabled={saving || !newForm.product} className="w-full py-2.5 rounded-lg bg-[#F26B3A] text-white text-xs font-bold disabled:opacity-50">{saving ? 'Submitting…' : 'Submit ad'}</button>
