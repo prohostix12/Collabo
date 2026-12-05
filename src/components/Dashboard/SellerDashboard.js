@@ -161,7 +161,7 @@ const SellerDashboard = () => {
   const [formError, setFormError] = useState('');
   const [deletingId, setDeletingId] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null); // { title, message, confirmLabel, onConfirm }
-  const SELLER_TABS = ['overview', 'orders', 'products', 'inventory', 'pricing', 'payouts', 'reviews', 'analytics', 'store'];
+  const SELLER_TABS = ['overview', 'orders', 'products', 'inventory', 'pricing', 'payouts', 'ads', 'reviews', 'analytics', 'store'];
   const getTabFromPath = (pathname) => {
     const seg = pathname.replace(/^\/dashboard\/?/, '').split('/').filter(Boolean)[0];
     return SELLER_TABS.includes(seg) ? seg : 'overview';
@@ -1668,7 +1668,9 @@ const SellerDashboard = () => {
                           ? 'Pricing & Discounts'
                           : activeTab === 'payouts'
                             ? 'Payouts & Earnings'
-                            : activeTab === 'reviews'
+                            : activeTab === 'ads'
+                              ? 'Advertising'
+                              : activeTab === 'reviews'
                               ? 'Customer Reviews'
                               : activeTab === 'analytics'
                                 ? 'Sales Analytics'
