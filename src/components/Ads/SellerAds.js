@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Megaphone, Wallet, MousePointerClick, Eye, Percent, Plus, Pause, Play, Square, X, Receipt, Clock, Info } from 'lucide-react';
+import { Megaphone, Wallet, MousePointerClick, Eye, Percent, Plus, Pause, Play, Square, X, Receipt, Clock, Info, Search, ChevronDown } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import toast from 'react-hot-toast';
 import api from '../../services/api';
@@ -67,7 +67,102 @@ const printInvoice = (p, storeName) => {
   w.document.close();
 };
 
-const SellerAds = ({ products = [], storeName = '' }) => {
+
+// Searchable product picker: sellers can have hundreds of products, so this
+// searches on the server as they type and shows image, price and stock.
+const ProductPicker = ({ sellerId, blockedIds, value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [hi, setHi] = useState(0);
+  const boxRef = React.useRef(null);
+
+  useEffect(() => {
+    const onDoc = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, []);
+
+  useEffect(() => {
+    if (!open || !sellerId) return undefined;
+    setLoading(true);
+    const t = setTimeout(() => {
+      api.get('/ecommerce/products/', { params: { seller: sellerId, search: q.trim() || undefined, page_size: 100 } })
+        .then(res => {
+          const list = Array.isArray(res.data) ? res.data : (res.data.results || []);
+          setItems(list.filter(p => p.status === 'approved' && p.is_active !== false && p.stock > 0 && !blockedIds.has(p.id)));
+          setHi(0);
+        })
+        .catch(() => setItems([]))
+        .finally(() => setLoading(false));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [open, q, sellerId, blockedIds]);
+
+  const pick = (p) => { onChange(p); setOpen(false); setQ(''); };
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(h + 1, items.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(h - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (items[hi]) pick(items[hi]); }
+    else if (e.key === 'Escape') setOpen(false);
+  };
+
+  return (
+    <div ref={boxRef} className="relative">
+      {value && !open ? (
+        <div className="flex items-center gap-2 border border-slate-200 rounded-lg px-2.5 py-2 bg-white dark:bg-gray-900">
+          <img src={value.image} alt="" className="w-9 h-9 rounded object-cover bg-slate-100 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 line-clamp-2 normal-case">{value.name}</div>
+            <div className="text-[10px] text-slate-400 normal-case">{value.category} · ₹{Number(value.discount_price || value.price).toLocaleString('en-IN')} · {value.stock} in stock</div>
+          </div>
+          <button type="button" onClick={() => setOpen(true)} className="text-[10px] font-bold text-[#F26B3A] normal-case">Change</button>
+        </div>
+      ) : (
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            autoFocus={open}
+            value={q}
+            onFocus={() => setOpen(true)}
+            onChange={e => { setQ(e.target.value); setOpen(true); }}
+            onKeyDown={onKey}
+            placeholder="Search your products by name or category…"
+            className="w-full border border-slate-200 rounded-lg pl-8 pr-8 py-2 text-xs normal-case bg-white dark:bg-gray-900 focus:outline-none focus:ring-1 focus:ring-orange-400"
+          />
+          <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+        </div>
+      )}
+      {open && (
+        <div className="absolute z-20 mt-1 w-full max-h-72 overflow-y-auto bg-white dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-lg shadow-lg">
+          {loading && <div className="p-3 text-[11px] text-slate-400 normal-case">Searching…</div>}
+          {!loading && items.length === 0 && (
+            <div className="p-3 text-[11px] text-slate-400 normal-case">
+              {q ? `No promotable product matches “${q}”.` : 'No promotable products found.'}
+              <div className="text-[10px] mt-1">Only approved, in-stock products that don't already have a live ad can be promoted.</div>
+            </div>
+          )}
+          {!loading && items.map((p, i) => (
+            <button
+              type="button" key={p.id} onMouseEnter={() => setHi(i)} onClick={() => pick(p)}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-left normal-case ${i === hi ? 'bg-orange-50 dark:bg-gray-700' : ''}`}
+            >
+              <img src={p.image} alt="" className="w-9 h-9 rounded object-cover bg-slate-100 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 line-clamp-2">{p.name}</div>
+                <div className="text-[10px] text-slate-400">{p.category} · ₹{Number(p.discount_price || p.price).toLocaleString('en-IN')} · {p.stock} in stock</div>
+              </div>
+            </button>
+          ))}
+          {!loading && items.length >= 1 && <div className="px-3 py-1.5 text-[10px] text-slate-400 border-t border-slate-100 normal-case">Type to narrow the list · ↑ ↓ to move · Enter to choose</div>}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const SellerAds = ({ sellerId, storeName = '' }) => {
   const [tab, setTab] = useState('campaigns');
   const [config, setConfig] = useState(null);
   const [wallet, setWallet] = useState(null);
@@ -79,6 +174,7 @@ const SellerAds = ({ products = [], storeName = '' }) => {
   const [purchases, setPurchases] = useState([]);
   const [showNew, setShowNew] = useState(false);
   const [newForm, setNewForm] = useState({ product: '', daily_budget_credits: '', start_date: '', end_date: '' });
+  const [pickedProduct, setPickedProduct] = useState(null);
   const [saving, setSaving] = useState(false);
   const [showBuy, setShowBuy] = useState(false);
   const [buyCredits, setBuyCredits] = useState(5000);
@@ -111,10 +207,11 @@ const SellerAds = ({ products = [], storeName = '' }) => {
     return () => clearTimeout(t);
   }, [showBuy, buyCredits]);
 
-  const adProducts = useMemo(() => {
-    const busy = new Set(campaigns.filter(c => !['rejected', 'ended'].includes(c.status)).map(c => c.product));
-    return products.filter(p => p.status === 'approved' && p.is_active !== false && p.stock > 0 && !busy.has(p.id));
-  }, [products, campaigns]);
+  // Products that already have a live/pending ad can't be given a second one.
+  const blockedIds = useMemo(
+    () => new Set(campaigns.filter(c => !['rejected', 'ended'].includes(c.status)).map(c => c.product)),
+    [campaigns],
+  );
 
   const createCampaign = async (e) => {
     e.preventDefault();
@@ -127,6 +224,7 @@ const SellerAds = ({ products = [], storeName = '' }) => {
       const r = await api.post('/ads/campaigns/', payload);
       toast.success(r.data.status === 'pending' ? 'Ad submitted for approval' : 'Your ad is live');
       setShowNew(false);
+      setPickedProduct(null);
       setNewForm({ product: '', daily_budget_credits: '', start_date: '', end_date: '' });
       loadCore();
     } catch (err) { toast.error(errMsg(err, 'Could not create the ad')); } finally { setSaving(false); }
@@ -295,12 +393,14 @@ const SellerAds = ({ products = [], storeName = '' }) => {
         <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4" onClick={() => setShowNew(false)}>
           <form onSubmit={createCampaign} onClick={e => e.stopPropagation()} className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl max-w-md w-full p-5 space-y-3">
             <div className="flex justify-between items-center"><h3 className="text-sm font-extrabold">Create an ad</h3><button type="button" onClick={() => setShowNew(false)}><X className="w-4 h-4" /></button></div>
-            <label className="block text-[10px] font-bold text-slate-500 uppercase">Product
-              <select required value={newForm.product} onChange={e => setNewForm({ ...newForm, product: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs normal-case bg-white dark:bg-gray-900">
-                <option value="">Choose a product…</option>{adProducts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            {adProducts.length === 0 && <p className="text-[10px] text-slate-400">Only approved, in-stock products without a live ad can be promoted.</p>}
+            <div className="text-[10px] font-bold text-slate-500 uppercase">Product
+              <div className="mt-1">
+                <ProductPicker
+                  sellerId={sellerId} blockedIds={blockedIds} value={pickedProduct}
+                  onChange={p => { setPickedProduct(p); setNewForm(f => ({ ...f, product: p.id })); }}
+                />
+              </div>
+            </div>
             <label className="block text-[10px] font-bold text-slate-500 uppercase">Daily budget in credits <span className="font-normal normal-case">(optional)</span>
               <input type="number" min="1" value={newForm.daily_budget_credits} onChange={e => setNewForm({ ...newForm, daily_budget_credits: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-lg px-2.5 py-2 text-xs bg-white dark:bg-gray-900" placeholder="No limit" />
             </label>
