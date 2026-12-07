@@ -1701,6 +1701,7 @@ export default function SellOnCollabo({ page = 'home' }) {
             {user && (user.user_type === 'seller' || user.seller_profile?.verification_status === 'approved') ? (
               <a
                 href="/dashboard"
+                style={{ color: '#fff' }}
                 className="px-5 sm:px-6 py-2 rounded-full bg-[#F26B3A] hover:bg-[#E05A2B] text-white text-[12.5px] sm:text-[13px] font-bold shadow-sm transition-colors"
               >
                 Go to Dashboard
