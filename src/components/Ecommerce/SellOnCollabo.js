@@ -1907,7 +1907,7 @@ export default function SellOnCollabo({ page = 'home' }) {
                       <a
                         href="#benefits"
                         onClick={goToSellSection('benefits')}
-                        className="border border-[#0C2538] text-[#0C2538] hover:bg-slate-50 text-sm font-bold px-7 py-3.5 rounded-full transition-colors"
+                        className="border border-[#0C2538] text-[#0C2538] hover:bg-slate-50 hover:!text-[#F26B3A] text-sm font-bold px-7 py-3.5 rounded-full transition-colors"
                       >
                         Explore Seller Benefits
                       </a>
