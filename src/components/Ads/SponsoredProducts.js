@@ -18,10 +18,15 @@ const Card = ({ ad, placement, onOpen }) => {
   }, [ad.campaign, placement]);
 
   const price = Number(ad.discount_price || ad.price);
+  const open = () => { trackClick(ad.campaign, placement); onOpen(ad.product_id); };
   return (
     <div
       ref={ref}
-      onClick={() => { trackClick(ad.campaign, placement); onOpen(ad.product_id); }}
+      role="link"
+      tabIndex={0}
+      aria-label={`Sponsored: ${ad.name}`}
+      onClick={open}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}
       className="shrink-0 w-[150px] sm:w-[180px] bg-white dark:bg-slate-900 rounded-xl p-2.5 shadow-sm hover:shadow-md transition-all cursor-pointer relative border border-slate-100 dark:border-slate-800 group"
     >
       <span className="absolute top-2 left-2 z-10 bg-slate-900/80 text-white text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded">Sponsored</span>

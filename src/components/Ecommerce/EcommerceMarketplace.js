@@ -2616,13 +2616,32 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const isAdminUser = !!(user && (user.is_staff || user.is_superuser || user.user_type === 'admin'));
 
   // Opens an advertised product from the full catalog (never the filtered list).
-  const openAdProduct = (productId) => {
-    const prod = allProducts.find(p => String(p.id) === String(productId));
-    if (!prod) return;
-    setSelectedProduct(prod);
-    setActiveDetailImage(prod.image);
-    setCurrentView('details');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  // Opens the product behind a sponsored card. The click has already been
+  // recorded (and possibly billed), so the shopper must always land on the
+  // product: if it isn't in the loaded list (e.g. a search narrowed it, or the
+  // list is still loading) fetch it directly instead of silently doing nothing.
+  const openAdProduct = async (productId) => {
+    const show = (prod) => {
+      setSelectedProduct(prod);
+      setActiveDetailImage(prod.image);
+      setCurrentView('details');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    const loaded = allProducts.find(p => String(p.id) === String(productId));
+    if (loaded) { show(loaded); return; }
+    try {
+      const { data: p } = await api.get(`/ecommerce/products/${productId}/`);
+      show({
+        ...p,
+        discountPrice: Number(p.discount_price),
+        discountPercent: p.discount_percent,
+        reviewsCount: p.reviews_count,
+        purchaseCount: p.purchase_count || 0,
+        price: Number(p.price),
+      });
+    } catch {
+      showToast('This product is no longer available.');
+    }
   };
 
   // Admin-configurable "New Arrivals" / "Best Sellers" homepage strip — a single

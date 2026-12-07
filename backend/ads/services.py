@@ -48,8 +48,15 @@ def _hash(value):
 
 
 def client_ip(request):
-    fwd = request.META.get('HTTP_X_FORWARDED_FOR')
-    return (fwd.split(',')[0].strip() if fwd else request.META.get('REMOTE_ADDR', '')) or ''
+    """The shopper's real IP, as seen by our nginx.
+
+    nginx sets X-Real-IP to the connecting address and overwrites any value the
+    browser sent, so it can't be forged. X-Forwarded-For is NOT used: nginx
+    appends to whatever the client supplied, so its first entry is attacker-
+    controlled and would let one person fake a new IP per click to dodge the
+    per-IP billing cap. Falls back to REMOTE_ADDR (local runserver, no proxy).
+    """
+    return (request.META.get('HTTP_X_REAL_IP') or request.META.get('REMOTE_ADDR') or '').strip()
 
 
 def device_type(user_agent):

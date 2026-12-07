@@ -11,6 +11,7 @@ from ecommerce.models import Product
 
 from . import services
 from .models import AdCampaign, AdClick, AdCreditLedger, AdSettings, AdWallet
+from .views import AdImpressionThrottle
 
 User = get_user_model()
 UA = 'Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537.36'
@@ -353,6 +354,34 @@ class AdsApi(AdsBase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json(), {'product_id': self.product.id})
         self.assertEqual(AdClick.objects.filter(billable=True).count(), 1)
+
+    def test_forged_forwarded_for_cannot_dodge_the_per_ip_billing_cap(self):
+        """One attacker inventing a new X-Forwarded-For and visitor id on every
+        click is still one IP (nginx's X-Real-IP), so billing stops at the cap."""
+        self.activate()
+        self.cfg.max_billable_clicks_per_ip_per_hour = 3
+        self.cfg.save()
+        for i in range(6):
+            r = self.c.post('/api/ads/click/', {'campaign': self.campaign.id, 'visitor_id': f'fake-{i}'}, format='json',
+                            HTTP_USER_AGENT=UA, HTTP_X_FORWARDED_FOR=f'10.0.0.{i}', HTTP_X_REAL_IP='203.0.113.7')
+            self.assertEqual(r.status_code, 200)
+        self.assertEqual(AdClick.objects.filter(billable=True).count(), 3)
+        self.assertEqual(AdClick.objects.filter(reason='rate_limited').count(), 3)
+        self.assertEqual(self.wallet().total_spent, 3 * self.cfg.cost_per_click)
+
+    def test_heavy_browsing_does_not_use_up_the_click_allowance(self):
+        """Impressions and clicks are throttled separately, so a shopper who has
+        seen lots of ads can still click one."""
+        from django.core.cache import cache
+        cache.clear()
+        self.activate()
+        with mock.patch.object(AdImpressionThrottle, 'rate', '3/hour'):
+            for _ in range(5):
+                self.c.post('/api/ads/impression/', {'campaign': self.campaign.id}, format='json', HTTP_USER_AGENT=UA)
+        r = self.c.post('/api/ads/click/', {'campaign': self.campaign.id, 'visitor_id': 'shopper'}, format='json', HTTP_USER_AGENT=UA)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(AdClick.objects.filter(billable=True).count(), 1)
+        cache.clear()
 
     def test_click_on_unknown_ad_404(self):
         self.assertEqual(self.c.post('/api/ads/click/', {'campaign': 99999}, format='json').status_code, 404)
