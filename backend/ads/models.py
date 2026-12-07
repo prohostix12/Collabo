@@ -43,6 +43,7 @@ class AdSettingsLog(models.Model):
 
 class AdWallet(models.Model):
     seller = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='ad_wallet')
+    seller_id: int  # column Django adds for `seller`; declared so editors' type checkers know it
     balance = models.PositiveIntegerField(default=0, help_text="Spendable (non-expired) credits")
     free_granted = models.BooleanField(default=False, help_text="The one-time free grant has been given")
     low_balance_alerted = models.BooleanField(default=False, help_text="A low-balance email was sent; cleared on the next top-up")

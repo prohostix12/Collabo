@@ -302,6 +302,18 @@ class AdsApi(AdsBase):
         c.force_authenticate(user)
         return c
 
+    def test_marketing_manager_sees_pending_ad_requests_and_can_approve(self):
+        from accounts.rbac_models import Role, UserRole
+        mm = User.objects.create_user(email='mm@example.com', username='mm', password='pass12345!', user_type='admin', is_staff=True)
+        UserRole.objects.create(user=mm, role=Role.objects.get(slug='marketing-manager'))
+        c = self.as_(mm)
+        r = c.get('/api/auth/admin/platform-overview/')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()['pending_ad_requests'], r.json()['active_ads']), (1, 0))
+        self.assertEqual(c.post(f'/api/ads/admin/campaigns/{self.campaign.pk}/approve/').status_code, 200)
+        r = c.get('/api/auth/admin/platform-overview/')
+        self.assertEqual((r.json()['pending_ad_requests'], r.json()['active_ads']), (0, 1))
+
     def test_seller_creates_pending_ad_and_cannot_advertise_others_products(self):
         AdCampaign.objects.all().delete()
         r = self.as_(self.seller).post('/api/ads/campaigns/', {'product': self.product.id}, format='json')
