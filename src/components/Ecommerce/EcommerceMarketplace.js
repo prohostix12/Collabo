@@ -6842,9 +6842,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               <h2 className="text-2xl font-black tracking-tight dark:text-white">
                 {authMode === 'login' ? 'Welcome Back' : authMode === 'signup' ? 'Create Account' : authMode === 'forgot' ? (forgotSent ? 'Check Your Email' : 'Forgot Password') : authMode === 'reset' ? 'Set New Password' : authMode === 'verify' ? 'Email Verification' : 'Verify Security OTP'}
               </h2>
-              <p className="text-slate-400 text-xs font-semibold">
-                {authMode === 'login' ? 'Access your buyer dashboard credentials' : authMode === 'signup' ? 'Join premium rewards selection' : authMode === 'forgot' ? (forgotSent ? 'Password reset link sent' : "Enter your email and we'll send you a reset link") : authMode === 'reset' ? 'Choose a new password for your account' : authMode === 'verify' ? 'Confirming your account' : 'Check security code sent to phone'}
-              </p>
+              {authMode !== 'signup' && <p className="text-slate-400 text-xs font-semibold">
+                {authMode === 'login' ? 'Access your buyer dashboard credentials' : authMode === 'forgot' ? (forgotSent ? 'Password reset link sent' : "Enter your email and we'll send you a reset link") : authMode === 'reset' ? 'Choose a new password for your account' : authMode === 'verify' ? 'Confirming your account' : 'Check security code sent to phone'}
+              </p>}
             </div>
 
             {authMode === 'forgot' ? (
