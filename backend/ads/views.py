@@ -55,14 +55,33 @@ CanManageAds = ads_permission('marketing.manage')
 CanAdjustCredits = ads_permission('marketing.manage', 'finance.manage')
 
 
-class AdEventThrottle(SimpleRateThrottle):
-    scope = 'ad_event'
+class _AdEventThrottle(SimpleRateThrottle):
+    """Flood guard keyed by the real client IP (see services.client_ip).
+
+    Clicks and impressions have separate budgets so a shopper browsing many
+    pages full of ads can never use up the allowance their clicks need. The
+    limits are generous because many Indian mobile users share one carrier IP;
+    the per-IP *billing* cap in AdSettings is what protects sellers' credits.
+    """
+    rate = None
 
     def get_rate(self):
-        return '300/hour'
+        return self.rate
 
     def get_cache_key(self, request, view):
-        return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
+        return self.cache_format % {'scope': self.scope, 'ident': services.client_ip(request) or 'unknown'}
+
+
+class AdClickThrottle(_AdEventThrottle):
+    scope, rate = 'ad_click', '600/hour'
+
+
+class AdImpressionThrottle(_AdEventThrottle):
+    scope, rate = 'ad_impression', '5000/hour'
+
+
+class AdServeThrottle(_AdEventThrottle):
+    scope, rate = 'ad_serve', '5000/hour'
 
 
 # ── serializers ────────────────────────────────────────────────────────────
@@ -247,7 +266,7 @@ class AdClickView(APIView):
     """Called when a shopper clicks an ad. Returns only where to go — billing
     details are never exposed to the browser."""
     permission_classes = [AllowAny]
-    throttle_classes = [AdEventThrottle]
+    throttle_classes = [AdClickThrottle]
 
     def post(self, request):
         try:
@@ -267,7 +286,7 @@ class AdClickView(APIView):
 
 class AdImpressionView(APIView):
     permission_classes = [AllowAny]
-    throttle_classes = [AdEventThrottle]
+    throttle_classes = [AdImpressionThrottle]
 
     def post(self, request):
         c = AdCampaign.objects.filter(pk=request.data.get('campaign')).first() if str(request.data.get('campaign', '')).isdigit() else None
@@ -665,7 +684,7 @@ class AdServeView(APIView):
     """Sponsored products for a placement. Only ads that could actually be billed
     right now are returned (active, scheduled, wallet has credits, product live)."""
     permission_classes = [AllowAny]
-    throttle_classes = [AdEventThrottle]
+    throttle_classes = [AdServeThrottle]
 
     def get(self, request):
         s = AdSettings.get()
