@@ -683,7 +683,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [currentView, setCurrentView] = useState(inlineMode ? 'dashboard' : 'home'); // home | listing | details | cart | checkout | success | wishlist | profile | tracking | dashboard | auth
 
   // App Core State
-  const { user, login, logout, register } = useAuth();
+  const { user, login, logout, register, updateUser } = useAuth();
   const isLoggedIn = !!user;
 
   const [cart, setCart] = useState([]);
@@ -1142,6 +1142,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [showAuthPassword, setShowAuthPassword] = useState(false);
   const [authPhone, setAuthPhone] = useState('');
   const [authDob, setAuthDob] = useState('');
+  // My Profile -> Date of Birth inline editor (null = not editing)
+  const [profileDob, setProfileDob] = useState(null);
+  const [profileDobSaving, setProfileDobSaving] = useState(false);
   const [authAgreedToTerms, setAuthAgreedToTerms] = useState(false);
   const [authMarketingConsent, setAuthMarketingConsent] = useState(false);
 
@@ -6714,6 +6717,72 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       <div>
                         <p className="text-[9px] text-slate-400 font-bold">Member Since</p>
                         <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">{user?.created_at ? new Date(user.created_at).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : '2026'}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <Calendar className="w-4 h-4 text-slate-400 flex-shrink-0 mt-0.5" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[9px] text-slate-400 font-bold">Date of Birth</p>
+                          {profileDob === null && (
+                            <button
+                              type="button"
+                              onClick={() => setProfileDob(user?.date_of_birth || '')}
+                              className="text-[10px] font-bold text-orange-500 hover:text-orange-600"
+                            >
+                              {user?.date_of_birth ? 'Edit' : 'Add'}
+                            </button>
+                          )}
+                        </div>
+                        {profileDob === null ? (
+                          <p className={`text-xs font-semibold ${user?.date_of_birth ? 'text-slate-700 dark:text-slate-300' : 'text-slate-400'}`}>
+                            {user?.date_of_birth
+                              ? new Date(`${user.date_of_birth}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
+                              : 'Not added'}
+                          </p>
+                        ) : (
+                          <div className="mt-1 space-y-2">
+                            <input
+                              type="date"
+                              value={profileDob}
+                              max={new Date().toISOString().slice(0, 10)}
+                              onChange={(e) => setProfileDob(e.target.value)}
+                              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 px-2.5 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-orange-500 dark:text-white"
+                            />
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={profileDobSaving}
+                                onClick={async () => {
+                                  setProfileDobSaving(true);
+                                  try {
+                                    const { data } = await api.patch('/auth/profile/', { date_of_birth: profileDob || null });
+                                    updateUser({ date_of_birth: data.date_of_birth });
+                                    setProfileDob(null);
+                                    toast.success(data.date_of_birth ? 'Date of birth saved' : 'Date of birth removed');
+                                  } catch (err) {
+                                    const msg = err.response?.data?.date_of_birth;
+                                    toast.error(Array.isArray(msg) ? msg[0] : 'Could not save date of birth');
+                                  } finally {
+                                    setProfileDobSaving(false);
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-[10px] font-bold disabled:opacity-50"
+                              >
+                                {profileDobSaving ? 'Saving...' : 'Save'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={profileDobSaving}
+                                onClick={() => setProfileDob(null)}
+                                className="px-3 py-1 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] font-bold"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                            <p className="text-[9px] text-slate-400 font-semibold">Only used for anonymous age-group statistics, never shown publicly.</p>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
