@@ -153,10 +153,22 @@ const AdminDashboard = () => {
 
   const [overview, setOverview] = useState(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
+  // Where the Seller Ads tab should open (set when jumping from an Overview card).
+  const [adsStart, setAdsStart] = useState({ tab: 'live', status: '', n: 0 });
+  const canSeeAds = hasAnyPerm(['marketing.view', 'marketing.manage', 'marketing.approve']);
+  const openPendingAds = () => {
+    setAdsStart(s => ({ tab: 'campaigns', status: 'pending', n: s.n + 1 }));
+    setActiveTab('ads');
+  };
 
   const stats = overview ? [
     { name: 'Total Users', value: overview.total_users.toLocaleString(), icon: Users, description: `${overview.total_influencers} Influencers, ${overview.total_companies} Companies` },
     { name: 'Seller Applications', value: overview.seller_applications_total.toLocaleString(), icon: Store, description: `${overview.seller_applications_pending} Pending` },
+    ...(canSeeAds && overview.pending_ad_requests !== undefined ? [{
+      name: 'Pending Ad Requests', value: overview.pending_ad_requests.toLocaleString(), icon: Activity,
+      description: overview.pending_ad_requests ? 'Click to review' : `${overview.active_ads} ads running`,
+      highlight: overview.pending_ad_requests > 0, onClick: openPendingAds,
+    }] : []),
     { name: 'Platform Revenue', value: `₹${Number(overview.platform_revenue_month).toLocaleString()}`, icon: DollarSign, description: 'This month' },
     { name: 'Success Rate', value: `${overview.success_rate}%`, icon: Activity, description: 'Campaign completion' },
   ] : [];
@@ -496,6 +508,9 @@ const AdminDashboard = () => {
                 }`}>
                 <IconComponent className="w-3 h-3" />
                 {tab.label}
+                {tab.id === 'ads' && overview?.pending_ad_requests > 0 && (
+                  <span className="ml-0.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center">{overview.pending_ad_requests}</span>
+                )}
               </button>
             );
           })}
@@ -512,18 +527,28 @@ const AdminDashboard = () => {
             ) : (
               <>
                 {/* Stats */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className={`grid grid-cols-2 gap-3 ${stats.length > 4 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
                   {stats.map((stat) => {
                     const StatIcon = stat.icon;
+                    const Card = stat.onClick ? 'button' : 'div';
                     return (
-                      <div key={stat.name} className="bg-white dark:bg-gray-800 rounded-xl p-3.5 border border-gray-200 dark:border-gray-700">
+                      <Card
+                        key={stat.name}
+                        {...(stat.onClick ? { type: 'button', onClick: stat.onClick } : {})}
+                        className={`text-left rounded-xl p-3.5 border transition-colors ${
+                          stat.highlight
+                            ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700 hover:bg-amber-100'
+                            : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'
+                        } ${stat.onClick ? 'cursor-pointer hover:shadow-sm' : ''}`}
+                      >
                         <div className="flex items-center justify-between mb-2">
-                          <StatIcon className="w-4 h-4 text-gray-400" />
+                          <StatIcon className={`w-4 h-4 ${stat.highlight ? 'text-amber-600' : 'text-gray-400'}`} />
+                          {stat.highlight && <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />}
                         </div>
-                        <p className="text-lg font-bold text-gray-900 dark:text-white">{stat.value}</p>
+                        <p className={`text-lg font-bold ${stat.highlight ? 'text-amber-700 dark:text-amber-400' : 'text-gray-900 dark:text-white'}`}>{stat.value}</p>
                         <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">{stat.name}</p>
-                        <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5">{stat.description}</p>
-                      </div>
+                        <p className={`text-[10px] mt-0.5 ${stat.highlight ? 'text-amber-700 dark:text-amber-400 font-semibold' : 'text-gray-400 dark:text-gray-500'}`}>{stat.description}</p>
+                      </Card>
                     );
                   })}
                 </div>
@@ -743,7 +768,7 @@ const AdminDashboard = () => {
         {activeTab === 'ads' && (
           <>
             {rbacInfo.loaded && hasAnyPerm(['marketing.view', 'marketing.manage', 'marketing.approve'])
-              ? <AdminAds />
+              ? <AdminAds key={adsStart.n} initialTab={adsStart.tab} initialStatus={adsStart.status} />
               : <div className="p-4 text-center text-gray-500">Access denied. Required permission missing.</div>}
           </>
         )}

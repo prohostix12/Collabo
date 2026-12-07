@@ -1146,6 +1146,10 @@ def platform_overview(request):
     seller_applications_total = SellerProfile.objects.count()
     seller_applications_pending = SellerProfile.objects.filter(verification_status='pending').count()
 
+    from ads.models import AdCampaign
+    pending_ad_requests = AdCampaign.objects.filter(status=AdCampaign.PENDING).count()
+    active_ads = AdCampaign.objects.filter(status=AdCampaign.ACTIVE).count()
+
     now = timezone.now()
     platform_revenue_month = Payment.objects.filter(
         status='completed', created_at__year=now.year, created_at__month=now.month
@@ -1191,6 +1195,8 @@ def platform_overview(request):
         'total_companies': total_companies,
         'seller_applications_total': seller_applications_total,
         'seller_applications_pending': seller_applications_pending,
+        'pending_ad_requests': pending_ad_requests,
+        'active_ads': active_ads,
         'platform_revenue_month': str(platform_revenue_month),
         'success_rate': success_rate,
         'recent_activities': activities,

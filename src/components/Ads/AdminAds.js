@@ -102,12 +102,13 @@ const FIELDS = [
   ['min_report_group_size', 'Hide seller report groups smaller than', 'int', 'Privacy: small age/placement groups are merged for sellers.'],
 ];
 
-const AdminAds = () => {
-  const [tab, setTab] = useState('live');
+// initialTab / initialStatus let the admin Overview deep-link straight to the pending queue.
+const AdminAds = ({ initialTab = 'live', initialStatus = '' }) => {
+  const [tab, setTab] = useState(initialTab);
   const [ov, setOv] = useState(null);
   const [updated, setUpdated] = useState(null);
   const [campaigns, setCampaigns] = useState([]);
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [analyticsFor, setAnalyticsFor] = useState(null);
   const [rejecting, setRejecting] = useState(null);
   const [reason, setReason] = useState('');
