@@ -11554,6 +11554,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                 <h2 className="text-3xl font-black text-white leading-none">₹{walletData.balance}</h2>
                 <p className="text-sm text-white/80 font-semibold">Referral Wallet Balance{walletData.pending > 0 ? ` · ₹${walletData.pending} pending` : ''}</p>
               </div>
+              <button
+                type="button"
+                onClick={() => { setShowWalletModal(false); navigate('/creators'); }}
+                className="absolute bottom-4 right-4 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 border border-white/30 text-white text-xs font-bold backdrop-blur-sm transition-colors"
+              >
+                Know more <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             </div>
             <div className="p-7 space-y-5">
               {/* Total earnings & referral count */}
