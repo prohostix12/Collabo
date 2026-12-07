@@ -272,6 +272,21 @@ class SignupDob(TestCase):
             self.assertEqual(r.status_code, 400, bad)
             self.assertIn('date_of_birth', r.json())
 
+    def test_profile_can_add_change_and_clear_dob(self):
+        u = User.objects.create_user(email='dobprof@example.com', username='dobprof', password='pass12345!', user_type='buyer')
+        c = APIClient()
+        c.force_authenticate(u)
+        self.assertIsNone(c.get('/api/auth/profile/').json()['date_of_birth'])
+        r = c.patch('/api/auth/profile/', {'date_of_birth': '1990-03-15'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['date_of_birth'], '1990-03-15')
+        kid = (timezone.localdate() - timedelta(days=365 * 10)).isoformat()
+        self.assertEqual(c.patch('/api/auth/profile/', {'date_of_birth': kid}, format='json').status_code, 400)
+        r = c.patch('/api/auth/profile/', {'date_of_birth': None}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        u.refresh_from_db()
+        self.assertIsNone(u.date_of_birth)
+
 
 class AdsApi(AdsBase):
     def setUp(self):

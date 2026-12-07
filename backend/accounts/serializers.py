@@ -3,6 +3,21 @@ from django.contrib.auth import authenticate
 from .models import User, InfluencerProfile, CompanyProfile, SellerProfile, UserSession
 
 
+def check_date_of_birth(value):
+    """Shared by registration and profile edit: optional, 13-110 years old."""
+    if value is None:
+        return None
+    from django.utils import timezone
+    today = timezone.localdate()
+    age = today.year - value.year - ((today.month, today.day) < (value.month, value.day))
+    if value > today or age < 13:
+        raise serializers.ValidationError("You must be at least 13 years old.")
+    if age > 110:
+        raise serializers.ValidationError("Please enter a valid date of birth.")
+    return value
+
+
+
 class UserSessionSerializer(serializers.ModelSerializer):
     device_name = serializers.ReadOnlyField()
     is_current = serializers.SerializerMethodField()
@@ -42,16 +57,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
                   'referred_by_code', 'agreed_to_terms', 'marketing_consent', 'date_of_birth')
 
     def validate_date_of_birth(self, value):
-        if value is None:
-            return None
-        from django.utils import timezone
-        today = timezone.localdate()
-        age = today.year - value.year - ((today.month, today.day) < (value.month, value.day))
-        if value > today or age < 13:
-            raise serializers.ValidationError("You must be at least 13 years old to register.")
-        if age > 110:
-            raise serializers.ValidationError("Please enter a valid date of birth.")
-        return value
+        return check_date_of_birth(value)
 
     def validate_email(self, value):
         value = value.strip().lower()
@@ -244,6 +250,7 @@ class UserSerializer(serializers.ModelSerializer):
     # See UserRegistrationSerializer.phone — declared explicitly so a blank
     # value can be normalized to None before the uniqueness check runs.
     phone = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    date_of_birth = serializers.DateField(required=False, allow_null=True)
     is_super_admin = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
@@ -253,7 +260,7 @@ class UserSerializer(serializers.ModelSerializer):
         fields = ('id', 'email', 'username', 'user_type', 'phone', 'is_verified',
                  'created_at', 'influencer_profile', 'company_profile', 'seller_profile',
                  'approval_status', 'is_approved', 'rejection_reason', 'approval_shown',
-                 'reward_points', 'affiliate_code', 'is_staff',
+                 'reward_points', 'affiliate_code', 'is_staff', 'date_of_birth',
                  'is_super_admin', 'roles', 'permissions')
         read_only_fields = ('id', 'created_at', 'approval_status', 'is_approved',
                            'rejection_reason', 'approval_shown', 'user_type', 'affiliate_code',
@@ -307,6 +314,9 @@ class UserSerializer(serializers.ModelSerializer):
         if qs.exists():
             raise serializers.ValidationError("A user with this phone number already exists.")
         return value
+
+    def validate_date_of_birth(self, value):
+        return check_date_of_birth(value)
 
 
 class ChangePasswordSerializer(serializers.Serializer):
