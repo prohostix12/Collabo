@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { SELLER_TERMS_INTRO, SELLER_TERMS_SECTIONS } from './sellerTerms';
 import { getRoundedCategoryIcon } from './CategoryIcons';
+import DatePicker, { yearsAgoStr } from '../Ads/DatePicker';
 
 const STEPS_INFO = [
   { step: '01', title: 'Create Account', desc: 'Sign up with email and phone. Takes under 2 minutes.' },
@@ -1282,7 +1283,17 @@ function SellerRegistrationWidget({ onOpenLogin }) {
         </div>
         <div>
           <label className="block text-[10px] text-gray-500 font-medium mb-1">Date of birth <span className="text-gray-400">(optional)</span></label>
-          <input type="date" value={regForm.date_of_birth} max={new Date().toISOString().slice(0, 10)} onChange={e => setRegForm({...regForm, date_of_birth: e.target.value})} className="w-full px-3 py-2.5 border border-gray-200 rounded-lg text-[12px] focus:outline-none focus:ring-1 focus:ring-orange-400" />
+          <DatePicker
+            value={regForm.date_of_birth}
+            onChange={v => setRegForm(f => ({ ...f, date_of_birth: v }))}
+            min={yearsAgoStr(110)}
+            max={yearsAgoStr(13)}
+            openTo={yearsAgoStr(25)}
+            startIn="years"
+            showToday={false}
+            placeholder="Select your date of birth"
+            buttonClassName="w-full flex items-center justify-between gap-2 px-3 py-2.5 border border-gray-200 rounded-lg text-[12px] text-left bg-white focus:outline-none focus:ring-1 focus:ring-orange-400"
+          />
           <p className="text-[10px] text-gray-400 mt-1">Only used for anonymous age-group statistics, never shown publicly.</p>
         </div>
         <div>

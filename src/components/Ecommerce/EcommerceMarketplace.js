@@ -19,6 +19,7 @@ import { toast } from 'react-hot-toast';
 import Footer from '../Layout/Footer';
 import ChangePasswordModal from '../Layout/ChangePasswordModal';
 import ChangeUsernameModal from '../Layout/ChangeUsernameModal';
+import DatePicker, { yearsAgoStr } from '../Ads/DatePicker';
 import DeleteAccountModal from '../Layout/DeleteAccountModal';
 import DeviceManagementModal from '../Layout/DeviceManagementModal';
 import VendorManagement from '../Dashboard/VendorManagement';
@@ -6742,12 +6743,16 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           </p>
                         ) : (
                           <div className="mt-1 space-y-2">
-                            <input
-                              type="date"
+                            <DatePicker
                               value={profileDob}
-                              max={new Date().toISOString().slice(0, 10)}
-                              onChange={(e) => setProfileDob(e.target.value)}
-                              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 px-2.5 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-orange-500 dark:text-white"
+                              onChange={setProfileDob}
+                              min={yearsAgoStr(110)}
+                              max={yearsAgoStr(13)}
+                              openTo={yearsAgoStr(25)}
+                              startIn="years"
+                              showToday={false}
+                              placeholder="Select your date of birth"
+                              buttonClassName="w-full flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 text-xs font-bold text-left focus:outline-none focus:ring-1 focus:ring-orange-500 dark:text-white"
                             />
                             <div className="flex items-center gap-2">
                               <button
@@ -7179,12 +7184,16 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                 {authMode === 'signup' && (
                   <div className="space-y-2">
                     <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Date of Birth <span className="normal-case tracking-normal font-semibold">(optional)</span></label>
-                    <input
-                      type="date"
+                    <DatePicker
                       value={authDob}
-                      max={new Date().toISOString().slice(0, 10)}
-                      onChange={(e) => setAuthDob(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-3 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-orange-500 dark:text-white"
+                      onChange={setAuthDob}
+                      min={yearsAgoStr(110)}
+                      max={yearsAgoStr(13)}
+                      openTo={yearsAgoStr(25)}
+                      startIn="years"
+                      showToday={false}
+                      placeholder="Select your date of birth"
+                      buttonClassName="w-full flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2.5 px-3.5 text-xs font-bold text-left focus:outline-none focus:ring-1 focus:ring-orange-500 dark:text-white"
                     />
                     <p className="text-[10px] text-slate-400 font-semibold">Only used for anonymous age-group statistics, never shown publicly.</p>
                   </div>
