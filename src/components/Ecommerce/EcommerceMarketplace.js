@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  Search, ShoppingBag, Heart, User, Star, ArrowRight, ShieldCheck,
+  Bell, BellRing, Search, ShoppingBag, Heart, User, Star, ArrowRight, ShieldCheck,
   ChevronRight, Plus, Minus, Trash2, CheckCircle2, Package,
   MapPin, CreditCard, Sparkles, Filter, LayoutDashboard, ShoppingCart,
   Percent, Tag, Eye, Info, Clock, BarChart3, RefreshCw, X,
@@ -1651,6 +1651,45 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedVariant?.id]);
+
+  // "Notify me when back in stock": only for a real item that's out of stock
+  // (the whole product, or the exact variant the shopper picked).
+  const pdpUnavailable = !!selectedProduct && (selectedProduct.has_variants
+    ? (!!selectedVariant && !selectedVariant.is_in_stock)
+    : Number(selectedProduct.stock || 0) <= 0);
+  const [notifyMe, setNotifyMe] = useState({ subscribed: false, loading: false });
+  useEffect(() => {
+    if (!pdpUnavailable || !isLoggedIn || !selectedProduct) { setNotifyMe({ subscribed: false, loading: false }); return undefined; }
+    let alive = true;
+    api.get(`/ecommerce/products/${selectedProduct.id}/notify-me/`, { params: { variant: selectedVariant?.id || undefined } })
+      .then(r => { if (alive) setNotifyMe({ subscribed: !!r.data.subscribed, loading: false }); })
+      .catch(() => { if (alive) setNotifyMe({ subscribed: false, loading: false }); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProduct?.id, selectedVariant?.id, pdpUnavailable, isLoggedIn]);
+
+  const toggleNotifyMe = async () => {
+    if (!isLoggedIn) { showToast("Please log in so we can tell you when it's back"); setCurrentView('auth'); return; }
+    if (!selectedProduct || notifyMe.loading) return;
+    const url = `/ecommerce/products/${selectedProduct.id}/notify-me/`;
+    const variant = selectedVariant?.id || undefined;
+    setNotifyMe(n => ({ ...n, loading: true }));
+    try {
+      if (notifyMe.subscribed) {
+        await api.delete(url, { params: { variant } });
+        setNotifyMe({ subscribed: false, loading: false });
+        showToast("You won't be notified for this item");
+      } else {
+        const { data } = await api.post(url, { variant });
+        setNotifyMe({ subscribed: true, loading: false });
+        const via = [data.email && 'email', data.whatsapp && 'WhatsApp'].filter(Boolean).join(' and ');
+        showToast(via ? `We'll notify you by ${via} when it's back in stock` : "We'll notify you when it's back in stock");
+      }
+    } catch (err) {
+      setNotifyMe(n => ({ ...n, loading: false }));
+      showToast(err.response?.data?.error || 'Something went wrong. Please try again.', 'error');
+    }
+  };
 
   // Gallery shown on the PDP: the resolved variant's own cover + gallery images
   // when one is selected (and has any), else the product's own image list —
@@ -4899,6 +4938,31 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
                   {/* Add to Cart / Buy Now Action Bar */}
                   <div className="fixed bottom-0 left-0 right-0 md:sticky md:bottom-0 z-[60] bg-white dark:bg-slate-900 p-3 md:p-4 border-t border-slate-200/50 dark:border-slate-800/50 md:-mx-6 md:-mb-6 md:rounded-b-[28px] shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.1)] dark:shadow-[0_-10px_40px_-15px_rgba(0,0,0,0.5)]">
+                    {pdpUnavailable ? (
+                    <div className="flex items-center gap-2 md:gap-3">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm md:text-[15px] font-black text-rose-600 dark:text-rose-400">Currently unavailable</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold truncate">
+                          {notifyMe.subscribed ? "You're on the list — we'll message you when it's back." : 'Get an email & WhatsApp alert when it’s back in stock.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={toggleNotifyMe}
+                        disabled={notifyMe.loading}
+                        className={`shrink-0 font-black text-xs md:text-[13px] uppercase tracking-widest px-5 md:px-7 py-3.5 md:py-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60 ${
+                          notifyMe.subscribed
+                            ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
+                            : 'bg-[#F26B3A] hover:bg-[#E05A2B] text-white'}`}
+                      >
+                        {notifyMe.subscribed ? <><BellRing className="w-4 h-4" /> Notified</> : <><Bell className="w-4 h-4" /> Notify Me</>}
+                      </button>
+                      <button onClick={() => toggleWishlist(selectedProduct)}
+                        className="hidden md:flex p-4 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 transition-colors items-center justify-center">
+                        <Heart className={`w-5 h-5 ${wishlist.includes(selectedProduct.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+                      </button>
+                    </div>
+                    ) : (
                     <div className="flex gap-2 md:gap-3">
                       <button
                         disabled={selectedProduct.has_variants ? (!selectedVariant || !selectedVariant.is_in_stock) : Number(selectedProduct.stock || 0) <= 0}
@@ -4917,6 +4981,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         <Heart className={`w-5 h-5 ${wishlist.includes(selectedProduct.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
                       </button>
                     </div>
+                    )}
                   </div>
                 </div>
 

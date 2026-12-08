@@ -218,3 +218,13 @@ def notify_order_delivered_async(order_id: int):
         logger.error(f"notify_order_delivered_async: Order {order_id} not found")
     except Exception as exc:
         logger.error(f"notify_order_delivered_async failed: {exc}")
+
+
+@shared_task(name='ecommerce.tasks.send_restock_alerts')
+def send_restock_alerts():
+    """Email/WhatsApp shoppers who asked to be notified, once their item is back in stock."""
+    from .restock import send_restock_alerts as _send
+    sent = _send()
+    if sent:
+        logger.info('Restock alerts sent: %s', sent)
+    return sent

@@ -337,6 +337,9 @@ FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:3000' if DEBUG e
 GUPSHUP_API_KEY = config('GUPSHUP_API_KEY', default='')
 GUPSHUP_SOURCE_NUMBER = config('GUPSHUP_SOURCE_NUMBER', default='')
 GUPSHUP_APP_NAME = config('GUPSHUP_APP_NAME', default='')
+# Gupshup template id for the "back in stock" WhatsApp message (params: name,
+# item, link). Leave empty until Meta approves the template — email still sends.
+GUPSHUP_TEMPLATE_BACK_IN_STOCK = config('GUPSHUP_TEMPLATE_BACK_IN_STOCK', default='')
 
 # Bright Data — Web Unlocker API, used only by the `pricing` app (backend-only,
 # never exposed to the frontend) to fetch Amazon/Flipkart product pages for

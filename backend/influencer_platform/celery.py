@@ -43,6 +43,10 @@ app.conf.beat_schedule = {
         'task': 'ecommerce.tasks.send_pre_delivery_reminders',
         'schedule': crontab(hour=9, minute=0),   # 9:00 AM daily
     },
+    'restock-alerts': {
+        'task': 'ecommerce.tasks.send_restock_alerts',
+        'schedule': crontab(minute='*/5'),   # "Notify me" — every 5 minutes
+    },
     'abandoned-cart-reminders': {
         'task': 'ecommerce.tasks.send_abandoned_cart_reminders',
         'schedule': crontab(minute=0, hour='*/2'),  # Every 2 hours

@@ -982,3 +982,24 @@ def wallet_payout_post_save(sender, instance, created, **kwargs):
     except Exception:
         import logging
         logging.getLogger(__name__).exception('Wallet payout email failed')
+
+
+class StockAlert(models.Model):
+    """A shopper's "Notify me when back in stock" request for a product (or one
+    specific variant of it). Pending while notified_at is empty; the periodic
+    ecommerce.tasks.send_restock_alerts job emails / WhatsApps the shopper once
+    the item is buyable again and stamps notified_at, so each request fires once."""
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='stock_alerts')
+    variant = models.ForeignKey('ProductVariant', on_delete=models.CASCADE, null=True, blank=True, related_name='stock_alerts')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='stock_alerts')
+    created_at = models.DateTimeField(auto_now_add=True)
+    notified_at = models.DateTimeField(null=True, blank=True)
+    email_sent = models.BooleanField(default=False)
+    whatsapp_sent = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['notified_at', 'product'])]
+
+    def __str__(self):
+        return f"StockAlert(product={self.product_id}, variant={self.variant_id}, user={self.user_id}, notified={bool(self.notified_at)})"
