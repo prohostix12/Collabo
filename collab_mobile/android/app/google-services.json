@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1027640500172",
+    "project_id": "collabo-a9a3e",
+    "storage_bucket": "collabo-a9a3e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1027640500172:android:bdd5e49aefd24139294769",
+        "android_client_info": {
+          "package_name": "in.co.collabo.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBnBjyZS84fG2TyX-2FCZxogLCEb9UsbtE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

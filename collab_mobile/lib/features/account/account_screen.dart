@@ -356,7 +356,7 @@ class _InviteCard extends StatelessWidget {
                   tooltip: 'Share invite link',
                   icon: const Icon(Icons.share_rounded),
                   onPressed: () {
-                    Share.share('Join Collabo and start saving! Use my invite code: $code. https://collabo.co.in/?ref=$code');
+                    Share.share('Join Collabo and start saving! Use my invite code: $code. https://collabokart.com/?ref=$code');
                   },
                 ),
                 IconButton(
