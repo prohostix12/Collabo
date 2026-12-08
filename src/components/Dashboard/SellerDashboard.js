@@ -1575,10 +1575,14 @@ const SellerDashboard = () => {
       <>
       <div className="flex flex-col lg:flex-row items-stretch min-h-[calc(100vh-49px)]">
         {/* Dark Collabo Teal Sidebar — flush to left edge & touching h-12 (48px) navbar bottom */}
-        <aside className="w-full lg:w-[192px] shrink-0 bg-[#0B353B] text-white px-2.5 py-4 flex flex-col justify-between lg:sticky lg:top-[49px] lg:self-start lg:h-[calc(100vh-49px)] lg:-mt-[1px] lg:overflow-y-auto z-30">
+        {/* Desktop: a 60px icon rail; hovering (or tabbing into) it slides the full
+            menu out OVER the page so the content never reflows. Mobile: unchanged
+            horizontal menu with labels. */}
+        <aside className="group/sb w-full lg:w-[60px] shrink-0 lg:sticky lg:top-[49px] lg:self-start lg:h-[calc(100vh-49px)] lg:-mt-[1px] z-30">
+          <div className="bg-[#0B353B] text-white px-2.5 py-4 flex flex-col justify-between lg:absolute lg:inset-y-0 lg:left-0 lg:w-[60px] lg:hover:w-[200px] lg:focus-within:w-[200px] lg:overflow-y-auto lg:overflow-x-hidden lg:transition-[width] lg:duration-200 lg:ease-out lg:hover:shadow-2xl lg:focus-within:shadow-2xl">
           <div>
             {/* Store Identity Header inside Sidebar */}
-            <div className="flex items-center gap-2.5 pb-3.5 mb-3.5 px-1 border-b border-white/10">
+            <div className="flex items-center gap-2.5 pb-3.5 mb-3.5 px-1 lg:px-0.5 border-b border-white/10">
               <label
                 title="Upload store logo"
                 className="relative w-9 h-9 rounded-lg bg-gradient-to-tr from-[#F26B3A] to-amber-500 text-white flex items-center justify-center shadow-sm cursor-pointer overflow-hidden group shrink-0"
@@ -1603,7 +1607,7 @@ const SellerDashboard = () => {
                   onChange={(e) => { handleLogoFile(e.target.files[0]); e.target.value = ''; }}
                 />
               </label>
-              <div className="min-w-0">
+              <div className="min-w-0 lg:opacity-0 lg:group-hover/sb:opacity-100 lg:group-focus-within/sb:opacity-100 lg:transition-opacity lg:duration-200">
                 <p className="text-[13px] font-extrabold text-white truncate leading-tight">
                   {user?.seller_profile?.store_name || 'Seller Hub'}
                 </p>
@@ -1627,13 +1631,16 @@ const SellerDashboard = () => {
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-[11.5px] font-semibold whitespace-nowrap transition-all shrink-0 ${
+                  title={item.label}
+                  aria-label={item.label}
+                  className={`flex items-center gap-2 lg:gap-3 px-2.5 lg:px-3 py-2 rounded-lg text-[11.5px] font-semibold whitespace-nowrap transition-all shrink-0 ${
                     activeTab === item.id
                       ? 'bg-[#F26B3A] text-white shadow-md shadow-orange-950/30'
                       : 'text-teal-100/75 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <item.icon className="w-3.5 h-3.5 shrink-0" /> {item.label}
+                  <item.icon className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
+                  <span className="lg:opacity-0 lg:group-hover/sb:opacity-100 lg:group-focus-within/sb:opacity-100 lg:transition-opacity lg:duration-200">{item.label}</span>
                 </button>
               ))}
             </nav>
@@ -1643,10 +1650,14 @@ const SellerDashboard = () => {
             <button
               type="button"
               onClick={logout}
-              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[11.5px] font-semibold text-teal-100/75 hover:bg-white/10 hover:text-white transition-colors"
+              title="Log Out"
+              aria-label="Log Out"
+              className="w-full flex items-center gap-2 lg:gap-3 px-2.5 lg:px-3 py-2 rounded-lg text-[11.5px] font-semibold whitespace-nowrap text-teal-100/75 hover:bg-white/10 hover:text-white transition-colors"
             >
-              <LogOut className="w-3.5 h-3.5 shrink-0" /> Log Out
+              <LogOut className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
+              <span className="lg:opacity-0 lg:group-hover/sb:opacity-100 lg:group-focus-within/sb:opacity-100 lg:transition-opacity lg:duration-200">Log Out</span>
             </button>
+          </div>
           </div>
         </aside>
 
