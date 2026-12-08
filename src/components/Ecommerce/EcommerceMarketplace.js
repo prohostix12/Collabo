@@ -8586,7 +8586,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     .filter(o => orderMatchesFilter(o, orderFilter))
                     .filter(o => orderPayment === 'all' || (orderPayment === 'cod' ? o.payment_method === 'cod' : o.payment_method !== 'cod'))
                     .filter(o => !since || new Date(o.created_at).getTime() >= since)
-                    .filter(o => !q || [o.order_id, customerName(o), o.address_details?.phone, ...myItemsOf(o).map(i => i.product_details?.name)]
+                    .filter(o => !q || [o.order_id, customerName(o), o.address_details?.phone, ...myItemsOf(o).map(i => i.product_details?.name),
+                      // admins can also search by vendor / store
+                      ...(isAdminView ? myItemsOf(o).flatMap(i => [i.product_details?.vendor_details?.name, i.product_details?.seller_store_name]) : [])]
                       .some(v => String(v || '').toLowerCase().includes(q)));
                   const amountOf = (o) => (isAdminView ? Number(o.final_amount) : myItemsOf(o).reduce((t, i) => t + Number(i.price) * i.quantity, 0));
                   const sorted = [...filtered].sort((a, b) => {
@@ -8723,7 +8725,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Search</span>
                           <span className="relative block">
                             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                            <input value={orderSearch} onChange={pick(setOrderSearch)} placeholder="Order ID, customer, phone, product..." className={`${inputCls} pl-9`} />
+                            <input value={orderSearch} onChange={pick(setOrderSearch)} placeholder={isAdminView ? "Order ID, customer, phone, product, vendor..." : "Order ID, customer, phone, product..."} className={`${inputCls} pl-9`} />
                           </span>
                         </label>
                         <label className="space-y-1">
@@ -8779,6 +8781,15 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         ) : pageItems.map((ord) => {
                       const isAdmin = isAdminView;
                       const myItems = myItemsOf(ord);
+                      // Admin-only: which vendor (supplier) each item comes from; falls
+                      // back to the selling store when the product has no vendor set.
+                      const sourceOf = (it) => {
+                        const v = it.product_details?.vendor_details?.name;
+                        if (v) return { label: 'Vendor', name: v };
+                        const st = it.product_details?.seller_store_name || it.product_details?.seller_username;
+                        return st ? { label: 'Store', name: st } : null;
+                      };
+                      const orderSources = isAdmin ? [...new Set(myItems.map(it => sourceOf(it)?.name).filter(Boolean))] : [];
                       const sellerSubtotal = myItems.reduce((sum, item) => sum + (Number(item.price) * item.quantity), 0);
                       const orderDate = new Date(ord.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
                       const isOpen = !!expandedOrders[ord.id];
@@ -8825,6 +8836,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                               <span className="min-w-0">
                                 <span className="block text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{myItems[0]?.product_details?.name}</span>
                                 <span className="block text-[11px] font-medium text-slate-400">{myItems.length > 1 ? `+${myItems.length - 1} more` : `Qty ${myItems[0]?.quantity}`}</span>
+                                {isAdmin && orderSources.length > 0 && (
+                                  <span className="mt-1 inline-flex max-w-full items-center gap-1 px-1.5 py-0.5 rounded-md bg-violet-50 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 text-[10px] font-bold" title={orderSources.join(', ')}>
+                                    <Store className="w-3 h-3 shrink-0" />
+                                    <span className="truncate">{sourceOf(myItems[0])?.label}: {orderSources[0]}{orderSources.length > 1 ? ` +${orderSources.length - 1}` : ''}</span>
+                                  </span>
+                                )}
                               </span>
                             </div>
                             {/* Amount */}
@@ -8860,6 +8877,11 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                 <div className="space-y-0.5 font-bold">
                                   <h4 className="font-extrabold text-slate-800 dark:text-white line-clamp-1 text-xs">{item.product_details?.name}</h4>
                                   <span className="text-[10px] text-slate-400 font-semibold">Qty: {item.quantity} • Unit Price: ₹{Number(item.price).toLocaleString()}</span>
+                                  {isAdmin && sourceOf(item) && (
+                                    <span className="flex items-center gap-1 text-[10px] font-bold text-violet-700 dark:text-violet-300">
+                                      <Store className="w-3 h-3" /> {sourceOf(item).label}: {sourceOf(item).name}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             ))}
