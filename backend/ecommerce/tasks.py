@@ -70,6 +70,8 @@ def send_delivery_day_messages():
     for order in orders:
         try:
             notify_delivery_day(order)
+            from push.events import delivery_today
+            delivery_today(order)
             order.delivery_day_notified = True
             order.save(update_fields=['delivery_day_notified'])
             count += 1
@@ -115,7 +117,8 @@ def send_abandoned_cart_reminders():
     count = 0
     for cart in stale_carts:
         user = cart.user
-        if not user.phone and not user.email:
+        has_app = user.push_devices.exists()
+        if not user.phone and not user.email and not has_app:
             continue
         # Skip if user placed an order in the last 24 hours
         from .models import Order
@@ -144,6 +147,11 @@ def send_abandoned_cart_reminders():
             except Exception as exc:
                 logger.error(f"Abandoned cart email notify failed for {user.username}: {exc}")
 
+        if has_app:
+            from push.events import abandoned_cart as push_abandoned_cart
+            push_abandoned_cart(user, item_names, coupon, discount_pct)
+            sent_any = True
+
         if sent_any:
             cart.abandoned_reminder_sent_at = timezone.now()
             cart.save(update_fields=['abandoned_reminder_sent_at'])
@@ -158,20 +166,26 @@ def send_abandoned_cart_reminders():
 @shared_task(name='ecommerce.tasks.broadcast_offer')
 def broadcast_offer(coupon_code: str, discount_pct: int, description: str, user_ids: list = None):
     """
-    Send a promotional message to all users with a phone number.
-    If user_ids is given, only notify those users.
+    Send a promotional message to all users with a phone number (WhatsApp)
+    and/or the mobile app installed (push). If user_ids is given, only notify
+    those users.
     """
+    from django.db.models import Q
     from accounts.models import User
+    from push.events import offer as push_offer
     from .notification_service import notify_offer
 
-    qs = User.objects.exclude(phone='').exclude(phone__isnull=True)
+    has_phone = ~Q(phone='') & Q(phone__isnull=False)
+    qs = User.objects.filter(has_phone | Q(push_devices__isnull=False)).distinct()
     if user_ids:
         qs = qs.filter(id__in=user_ids)
 
     count = 0
     for user in qs:
         try:
-            notify_offer(user, coupon_code, discount_pct, description)
+            if user.phone:
+                notify_offer(user, coupon_code, discount_pct, description)
+            push_offer(user, coupon_code, discount_pct, description)
             count += 1
         except Exception as exc:
             logger.error(f"Offer broadcast failed for {user.username}: {exc}")

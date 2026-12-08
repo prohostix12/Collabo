@@ -221,6 +221,8 @@ def send_restock_alerts(batch=200):
             a.product = product
             email_ok = _send_email(a, link)
             wa_ok = _send_whatsapp(a, link)
+            from push.events import back_in_stock
+            back_in_stock(a.user, product, _item_label(a))
             StockAlert.objects.filter(pk=a.pk).update(email_sent=email_ok, whatsapp_sent=wa_ok)
             sent += 1
     return sent

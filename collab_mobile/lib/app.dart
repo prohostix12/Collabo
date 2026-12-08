@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/config/env.dart';
+import 'core/push/push_service.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/auth_controller.dart';
@@ -25,9 +26,38 @@ class CollaboApp extends ConsumerWidget {
         // Hold the first frame on a branded splash until the stored session
         // has been validated, so protected screens never flash for guests.
         if (auth.isLoading && !auth.hasValue) return const _Splash();
-        return OfflineBanner(child: child ?? const SizedBox.shrink());
+        return _PushBinder(child: OfflineBanner(child: child ?? const SizedBox.shrink()));
       },
     );
+  }
+}
+
+/// Starts push handling once and (re)registers this phone whenever someone
+/// logs in. Logout unregisters in AuthController.logout, while still authed.
+class _PushBinder extends ConsumerStatefulWidget {
+  const _PushBinder({required this.child});
+  final Widget child;
+
+  @override
+  ConsumerState<_PushBinder> createState() => _PushBinderState();
+}
+
+class _PushBinderState extends ConsumerState<_PushBinder> {
+  @override
+  void initState() {
+    super.initState();
+    final push = ref.read(pushServiceProvider);
+    push.start(ref.read(routerProvider)).then((_) {
+      if (mounted && ref.read(isLoggedInProvider)) push.register();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<int?>(currentUserIdProvider, (prev, next) {
+      if (next != null && next != prev) ref.read(pushServiceProvider).register();
+    });
+    return widget.child;
   }
 }
 

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
+import '../../core/push/push_service.dart';
 import '../../data/models/user.dart';
 
 /// Signed-in user, or null for guests. Restores the session from the
@@ -58,11 +59,14 @@ class AuthController extends AsyncNotifier<AppUser?> {
   }
 
   Future<void> deleteAccount(String password) async {
+    await ref.read(pushServiceProvider).unregister();
     await ref.read(authRepositoryProvider).deleteAccount(password);
     state = const AsyncData(null);
   }
 
   Future<void> logout() async {
+    // Stop pushes to this phone first, while the request can still authenticate.
+    await ref.read(pushServiceProvider).unregister();
     await ref.read(authRepositoryProvider).logout();
     state = const AsyncData(null);
   }

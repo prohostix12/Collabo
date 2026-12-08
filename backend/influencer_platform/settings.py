@@ -56,6 +56,7 @@ LOCAL_APPS = [
     'pricing',
     'outreach',
     'ads',
+    'push',
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -340,6 +341,10 @@ GUPSHUP_APP_NAME = config('GUPSHUP_APP_NAME', default='')
 # Gupshup template id for the "back in stock" WhatsApp message (params: name,
 # item, link). Leave empty until Meta approves the template — email still sends.
 GUPSHUP_TEMPLATE_BACK_IN_STOCK = config('GUPSHUP_TEMPLATE_BACK_IN_STOCK', default='')
+
+# Mobile push (Firebase Cloud Messaging). Absolute path to the Firebase
+# service-account JSON; leave empty to switch push off. Never commit that file.
+FIREBASE_CREDENTIALS_FILE = config('FIREBASE_CREDENTIALS_FILE', default='')
 
 # Bright Data — Web Unlocker API, used only by the `pricing` app (backend-only,
 # never exposed to the frontend) to fetch Amazon/Flipkart product pages for
