@@ -5,12 +5,12 @@ class Env {
 
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://collabo.co.in/api',
+    defaultValue: 'https://collabokart.com/api',
   );
 
   static const String appName = 'Collabo';
   static const String supportEmail = 'support@collabo.co.in';
-  static const String websiteUrl = 'https://collabo.co.in';
+  static const String websiteUrl = 'https://collabokart.com';
 
   /// Scheme + host (+ port) of the API, used to absolutize relative media paths.
   static final Uri origin = () {

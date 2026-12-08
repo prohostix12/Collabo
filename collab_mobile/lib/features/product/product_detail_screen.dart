@@ -441,7 +441,7 @@ class _ProductInfo extends ConsumerWidget {
                     child: OutlinedButton.icon(
                       onPressed: () {
                         final u = ref.read(currentUserProvider);
-                        final url = 'https://collabo.co.in/product/${p.id}${u != null && u.affiliateCode.isNotEmpty ? '?ref=${u.affiliateCode}' : ''}';
+                        final url = 'https://collabokart.com/?pid=${p.id}${u != null && u.affiliateCode.isNotEmpty ? '&ref=${u.affiliateCode}' : ''}';
                         Share.share('Get an exclusive discount on ${p.name} using my link! $url');
                       },
                       style: OutlinedButton.styleFrom(
@@ -458,7 +458,7 @@ class _ProductInfo extends ConsumerWidget {
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: () {
-                        Share.share('Check out ${p.name} on Collabo! https://collabo.co.in/product/${p.id}');
+                        Share.share('Check out ${p.name} on Collabo! https://collabokart.com/?pid=${p.id}');
                       },
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 12),
