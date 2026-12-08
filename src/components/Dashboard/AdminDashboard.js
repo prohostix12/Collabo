@@ -21,6 +21,7 @@ import EcommerceMarketplace from '../Ecommerce/EcommerceMarketplace';
 import StoreContentEditor from './StoreContentEditor';
 import BrandOutreach from './BrandOutreach';
 import AdminAds from '../Ads/AdminAds';
+import RestockRequests from './RestockRequests';
 import StoreBuilder from './StoreBuilder';
 import AdminVariantManagement from './AdminVariantManagement';
 import AdminVariantHistory from './AdminVariantHistory';
@@ -131,6 +132,7 @@ const AdminDashboard = () => {
     { id: 'users', label: 'User Management', icon: Users, perms: ['users.view', 'customers.view', 'users.manage'] },
     { id: 'seller-approvals', label: 'Seller Approvals', icon: Store, perms: ['sellers.view', 'sellers.approve', 'sellers.manage'] },
     { id: 'product-approvals', label: 'Product Approvals', icon: Package, perms: ['products.view', 'products.approve', 'products.manage'] },
+    { id: 'restock-requests', label: 'Restock Requests', icon: Package, perms: ['products.view', 'products.manage', 'inventory.view', 'analytics.view'] },
     { id: 'variant-management', label: 'Variant Management', icon: Package, perms: ['products.view', 'inventory.view', 'products.manage', 'inventory.manage'] },
     { id: 'variant-history', label: 'Variant Change History', icon: Clock, perms: ['audit_logs.view', 'products.view', 'inventory.view'] },
     { id: 'seller-payouts', label: 'Seller Payouts', icon: DollarSign, perms: ['payouts.view', 'finance.view', 'payouts.manage'] },
@@ -763,6 +765,14 @@ const AdminDashboard = () => {
 
         {activeTab === 'support' && (
           <AdminSupportTickets />
+        )}
+
+        {activeTab === 'restock-requests' && (
+          <>
+            {rbacInfo.loaded && hasAnyPerm(['products.view', 'products.manage', 'inventory.view', 'analytics.view'])
+              ? <RestockRequests />
+              : <div className="p-4 text-center text-gray-500">Access denied. Required permission missing.</div>}
+          </>
         )}
 
         {activeTab === 'ads' && (

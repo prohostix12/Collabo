@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .thumbs import product_thumb
+from .restock import AdminStockAlertSummary, StockAlertView
 from .views import (
     ProductViewSet, CartViewSet, AddressViewSet, OrderViewSet, WishlistViewSet,
     CategoryViewSet, BrandViewSet, ProductReviewViewSet, CustomerReviewViewSet, VendorViewSet,
@@ -55,6 +56,8 @@ urlpatterns = [
     path('razorpay/create-order/', create_razorpay_order, name='razorpay-create-order'),
     path('razorpay/verify-payment/', verify_razorpay_payment, name='razorpay-verify-payment'),
     path('razorpay/webhook/', razorpay_webhook, name='razorpay-webhook'),
+    path('products/<int:pk>/notify-me/', StockAlertView.as_view(), name='product-notify-me'),
+    path('admin/stock-alerts/', AdminStockAlertSummary.as_view(), name='admin-stock-alerts'),
     path('products/<int:product_id>/influencer-media/', list_influencer_media, name='list-influencer-media'),
     path('products/<int:product_id>/influencer-media/upload/', upload_influencer_media, name='upload-influencer-media'),
     path('influencer-media/<int:media_id>/delete/', delete_influencer_media, name='delete-influencer-media'),
