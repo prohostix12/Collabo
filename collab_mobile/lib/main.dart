@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/providers.dart';
+import 'core/push/push_service.dart';
 import 'core/storage/token_storage.dart';
 
 Future<void> main() async {
@@ -15,6 +16,7 @@ Future<void> main() async {
   final results = await Future.wait([
     tokens.load(),
     SharedPreferences.getInstance(),
+    PushService.initFirebase(),
   ]);
 
   runApp(

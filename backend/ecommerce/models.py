@@ -479,6 +479,10 @@ def order_post_save(sender, instance, created, **kwargs):
     except Exception:
         pass
 
+    # Mobile app push notification (no-op unless Firebase is configured)
+    from push.events import order_event
+    order_event(instance, created=created, old_status=old)
+
     # Email the customer (order confirmation, payment, shipping, delivery, cancel, return, refund)
     try:
         from . import order_emails

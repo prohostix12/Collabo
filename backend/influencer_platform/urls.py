@@ -37,6 +37,7 @@ urlpatterns = [
     path('api/pricing/', include('pricing.urls')),
     path('api/outreach/', include('outreach.urls')),
     path('api/ads/', include('ads.urls')),
+    path('api/push/', include('push.urls')),
 ]
 
 # Serve Media and Static files for local and production-at-scale (Render deployment fix)
