@@ -8838,7 +8838,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                 <span className="block text-[11px] font-medium text-slate-400">{myItems.length > 1 ? `+${myItems.length - 1} more` : `Qty ${myItems[0]?.quantity}`}</span>
                                 {isAdmin && orderSources.length > 0 && (
                                   <span className="mt-1 inline-flex max-w-full items-center gap-1 px-1.5 py-0.5 rounded-md bg-violet-50 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 text-[10px] font-bold" title={orderSources.join(', ')}>
-                                    <Store className="w-3 h-3 shrink-0" />
                                     <span className="truncate">{sourceOf(myItems[0])?.label}: {orderSources[0]}{orderSources.length > 1 ? ` +${orderSources.length - 1}` : ''}</span>
                                   </span>
                                 )}
@@ -8879,7 +8878,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                   <span className="text-[10px] text-slate-400 font-semibold">Qty: {item.quantity} • Unit Price: ₹{Number(item.price).toLocaleString()}</span>
                                   {isAdmin && sourceOf(item) && (
                                     <span className="flex items-center gap-1 text-[10px] font-bold text-violet-700 dark:text-violet-300">
-                                      <Store className="w-3 h-3" /> {sourceOf(item).label}: {sourceOf(item).name}
+                                      {sourceOf(item).label}: {sourceOf(item).name}
                                     </span>
                                   )}
                                 </div>
