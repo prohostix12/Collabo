@@ -49,6 +49,9 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     # Declared explicitly too, so we control the uniqueness error message
     # instead of DRF's default "user with this email already exists."
     email = serializers.EmailField()
+    # Display name, not a login (email is the login and username isn't unique), so
+    # allow spaces and normal punctuation: "Mohammed Maaz Hussain" must be accepted.
+    username = serializers.CharField(max_length=150, trim_whitespace=True)
     date_of_birth = serializers.DateField(required=False, allow_null=True)
 
     class Meta:
