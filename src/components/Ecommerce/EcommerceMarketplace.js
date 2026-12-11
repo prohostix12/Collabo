@@ -6955,6 +6955,14 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           <span className={`text-[9px] font-black px-2.5 py-1 rounded-md uppercase ${getStatusColor(ord.status)}`}>
                             {ord.status}
                           </span>
+                          {['pending', 'processing', 'shipped'].includes(ord.status) && (
+                            <button
+                              onClick={() => { setCancelModal(ord); setCancelComment(''); }}
+                              className="bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 px-4 py-2 rounded-xl text-xs font-bold transition-colors"
+                            >
+                              Cancel
+                            </button>
+                          )}
                           <button
                             onClick={() => {
                               setTrackedOrder(ord);
@@ -6964,14 +6972,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           >
                             Track Order
                           </button>
-                          {['pending', 'processing', 'shipped'].includes(ord.status) && (
-                            <button
-                              onClick={() => { setCancelModal(ord); setCancelComment(''); }}
-                              className="bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 px-4 py-2 rounded-xl text-xs font-bold transition-colors"
-                            >
-                              Cancel
-                            </button>
-                          )}
                         </div>
                       </div>
                     );
