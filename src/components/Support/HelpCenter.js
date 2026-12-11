@@ -103,7 +103,8 @@ export default function HelpCenter({ user, orders = [], tickets = [], onBack, on
   const [sending, setSending] = useState(false);
   const [sentTicket, setSentTicket] = useState(null);
 
-  const firstName = (user?.first_name || user?.username || '').split(' ')[0];
+  const rawName = user?.first_name || user?.username || '';
+  const firstName = rawName.includes('@') ? '' : rawName.split(' ')[0];
   const recentOrders = orders.slice(0, 3);
 
   const results = useMemo(() => (query.trim().length > 1 ? matchFaqs(query, 8) : []), [query]);
@@ -143,27 +144,36 @@ export default function HelpCenter({ user, orders = [], tickets = [], onBack, on
   const callUs = () => { window.location.href = `tel:${SUPPORT_PHONE}`; };
 
   return (
-    <div className="space-y-6 -mt-2">
+    <div className="space-y-6 pt-5">
       {/* Hero */}
-      <div className="relative overflow-hidden rounded-3xl px-6 sm:px-10 py-8 sm:py-10 text-white" style={{ background: 'linear-gradient(120deg,#0b3d4a 0%,#1B5E6B 55%,#2a8a99 100%)' }}>
-        <button onClick={onBack} className="flex items-center gap-1 text-[11px] font-bold text-white/80 hover:text-white mb-4" aria-label="Go back">
-          <ChevronLeft className="w-4 h-4" /> Back
-        </button>
-        <h1 className="text-2xl sm:text-3xl font-black tracking-tight">{firstName ? `Hi, ${firstName}.` : 'Hi there.'} How can we help?</h1>
-        <p className="text-sm text-white/75 mt-1.5">Search for an answer, pick a topic, or get help with a specific order.</p>
-        <div className="relative mt-5 max-w-2xl">
-          <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-          <input
-            value={query}
-            onChange={(e) => { setQuery(e.target.value); setTopic(null); }}
-            placeholder="Search help, e.g. refund, tracking, payment failed"
-            className="w-full rounded-2xl py-3.5 pl-11 pr-10 text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-400"
-          />
-          {query && (
-            <button onClick={() => setQuery('')} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full hover:bg-slate-100">
-              <X className="w-4 h-4 text-slate-400" />
-            </button>
-          )}
+      <div className="rounded-2xl px-5 sm:px-8 py-5 sm:py-6 text-white" style={{ background: 'linear-gradient(120deg,#0b3d4a 0%,#1B5E6B 55%,#2a8a99 100%)' }}>
+        <div className="flex items-center gap-3 mb-4">
+          <button onClick={onBack} className="flex items-center justify-center w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 transition-colors" aria-label="Go back">
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight">{firstName ? `Hi, ${firstName}.` : 'Hi there.'} How can we help?</h1>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
+            <input
+              value={query}
+              onChange={(e) => { setQuery(e.target.value); setTopic(null); }}
+              placeholder="Search help, e.g. refund, tracking, payment failed"
+              className="w-full h-11 rounded-xl pl-11 pr-10 text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-400"
+            />
+            {query && (
+              <button onClick={() => setQuery('')} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full hover:bg-slate-100 z-10">
+                <X className="w-4 h-4 text-slate-400" />
+              </button>
+            )}
+          </div>
+          <button
+            onClick={() => openForm()}
+            className="h-11 shrink-0 px-5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors shadow-md"
+          >
+            <MessageSquare className="w-4 h-4" /> Raise a ticket
+          </button>
         </div>
       </div>
 
