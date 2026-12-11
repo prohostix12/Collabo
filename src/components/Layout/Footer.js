@@ -110,12 +110,18 @@ const Footer = () => {
                   </div>
                   +91 84481 19359
                 </a>
-                <div className="flex items-start gap-2.5 text-[12px] text-slate-500">
-                  <div className="w-8 h-8 rounded-lg bg-[#1B5E6B]/5 flex items-center justify-center shrink-0 mt-0.5">
+                <a
+                  href="https://www.google.com/maps/search/?api=1&query=H-123%2C%20Sector%2063%2C%20Noida%2C%20Uttar%20Pradesh%20201301%2C%20India"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open Collabo's address in Google Maps"
+                  className="flex items-start gap-2.5 text-[12px] text-slate-500 hover:text-[#1B5E6B] transition-colors group"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-[#1B5E6B]/5 group-hover:bg-[#1B5E6B]/10 flex items-center justify-center shrink-0 mt-0.5 transition-colors">
                     <MapPin className="w-3.5 h-3.5 text-[#1B5E6B]" />
                   </div>
                   <span>Collabo Marketplace Inc.,<br/>H-123, Sector 63, Noida,<br/>Uttar Pradesh, 201301, India</span>
-                </div>
+                </a>
               </div>
             </div>
 
