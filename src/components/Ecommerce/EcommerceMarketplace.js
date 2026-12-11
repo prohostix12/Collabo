@@ -459,7 +459,7 @@ const CollabEarnBanner = ({ handleInviteFriendsClick }) => {
         <div className="hidden lg:flex flex-col justify-center gap-2.5" style={{position:'absolute',right:'310px',top:'60%',transform:'translateY(-50%)',width:'180px',zIndex:20}}>
           <div className="rounded-2xl p-4 space-y-3"
             style={{background:'rgba(255,255,255,0.1)',backdropFilter:'blur(28px)',WebkitBackdropFilter:'blur(28px)',border:'1px solid rgba(255,255,255,0.22)',boxShadow:'0 12px 40px rgba(0,0,0,0.25),inset 0 1px 0 rgba(255,255,255,0.2)'}}>
-            {[['₹50K+','Paid Last Month'],['10%','Max Commission'],['3%','Re-Referral Bonus']].map(([val,lbl]) => (
+            {[['10%','Max Commission'],['3%','Re-Referral Bonus']].map(([val,lbl]) => (
               <div key={lbl} className="text-center py-2.5 rounded-xl" style={{background:'rgba(255,255,255,0.07)',border:'1px solid rgba(255,255,255,0.1)'}}>
                 <div className="text-base font-black text-white">{val}</div>
                 <div className="text-[10px] font-bold uppercase tracking-wider mt-0.5" style={{color:'rgba(255,255,255,0.55)'}}>{lbl}</div>
