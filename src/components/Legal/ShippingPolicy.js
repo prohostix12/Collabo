@@ -132,7 +132,7 @@ const ShippingPolicy = () => {
         <S title="10. Contact Us">
           <div className="bg-gray-50 rounded-lg p-3 text-[11px]">
             <p>For shipping-related queries:</p>
-            <p className="mt-1"><strong>Email:</strong> <a href="mailto:support@collabo.com | +91 84481 19359" className="text-gray-900 underline">support@collabo.com | +91 84481 19359</a></p>
+            <p className="mt-1"><strong>Email:</strong> <a href="mailto:collaboproh@gmail.com" className="text-gray-900 underline">collaboproh@gmail.com | +91 84481 19359</a></p>
             <p><strong>Response Time:</strong> Within 24 hours on business days</p>
           </div>
         </S>

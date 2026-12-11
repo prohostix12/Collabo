@@ -98,11 +98,11 @@ const Footer = () => {
                 Your one-stop marketplace for quality products. Shop smart, sell easy.
               </p>
               <div className="space-y-3">
-                <a href="mailto:support@collabo.com" className="flex items-center gap-2.5 text-[12px] text-slate-500 hover:text-[#1B5E6B] transition-colors group">
+                <a href="mailto:collaboproh@gmail.com" className="flex items-center gap-2.5 text-[12px] text-slate-500 hover:text-[#1B5E6B] transition-colors group">
                   <div className="w-8 h-8 rounded-lg bg-[#1B5E6B]/5 group-hover:bg-[#1B5E6B]/10 flex items-center justify-center shrink-0 transition-colors">
                     <Mail className="w-3.5 h-3.5 text-[#1B5E6B]" />
                   </div>
-                  support@collabo.com
+                  collaboproh@gmail.com
                 </a>
                 <a href={`tel:${SUPPORT_PHONE}`} onClick={callSupport} className="flex items-center gap-2.5 text-[12px] text-slate-500 hover:text-[#1B5E6B] transition-colors group">
                   <div className="w-8 h-8 rounded-lg bg-[#1B5E6B]/5 group-hover:bg-[#1B5E6B]/10 flex items-center justify-center shrink-0 transition-colors">
@@ -160,7 +160,7 @@ const Footer = () => {
               &copy; {currentYear} Collabo Marketplace Inc. All rights reserved.
             </p>
             <p className="text-[10px] text-slate-400 font-medium text-right sm:text-left">
-              support@collabo.com &middot; +91 84481 19359<br/>
+              collaboproh@gmail.com &middot; +91 84481 19359<br/>
               Address: H-123, Sector 63, Noida, UP, 201301, India
             </p>
           </div>

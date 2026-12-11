@@ -82,7 +82,7 @@ const ReturnPolicy = () => {
               </div>
             ))}
           </div>
-          <p className="mt-2">Alternatively, you can email <a href="mailto:support@collabo.com | +91 84481 19359" className="text-gray-900 underline">support@collabo.com | +91 84481 19359</a> with your order ID and reason for return.</p>
+          <p className="mt-2">Alternatively, you can email <a href="mailto:collaboproh@gmail.com" className="text-gray-900 underline">collaboproh@gmail.com | +91 84481 19359</a> with your order ID and reason for return.</p>
         </S>
 
         <S title="5. Refund Policy">
@@ -126,7 +126,7 @@ const ReturnPolicy = () => {
         <S title="10. Contact Us">
           <div className="bg-gray-50 rounded-lg p-3 text-[11px]">
             <p>For return-related queries:</p>
-            <p className="mt-1"><strong>Email:</strong> <a href="mailto:support@collabo.com | +91 84481 19359" className="text-gray-900 underline">support@collabo.com | +91 84481 19359</a></p>
+            <p className="mt-1"><strong>Email:</strong> <a href="mailto:collaboproh@gmail.com" className="text-gray-900 underline">collaboproh@gmail.com | +91 84481 19359</a></p>
             <p><strong>Response Time:</strong> Within 24 hours on business days</p>
           </div>
         </S>

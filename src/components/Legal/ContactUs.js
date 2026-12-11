@@ -20,7 +20,7 @@ const ContactUs = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-gray-800">Support Email</h2>
-            <p className="text-gray-600"><a href="mailto:support@collabo.com" className="text-blue-600 hover:underline">support@collabo.com</a></p>
+            <p className="text-gray-600"><a href="mailto:collaboproh@gmail.com" className="text-blue-600 hover:underline">collaboproh@gmail.com</a></p>
             <h2 className="text-xl font-semibold text-gray-800 mt-6">Phone</h2>
             <p className="text-gray-600"><a href="tel:+918448119359" className="text-blue-600 hover:underline">+91 84481 19359</a></p>
           </div>

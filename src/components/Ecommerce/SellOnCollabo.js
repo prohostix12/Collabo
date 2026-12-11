@@ -2470,7 +2470,7 @@ export default function SellOnCollabo({ page = 'home' }) {
 
       <footer className="bg-white border-t border-gray-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[11px] text-gray-500">Collabo Inc. All rights reserved. | support@collabo.com | +91 84481 19359</span>
+          <span className="text-[11px] text-gray-500">Collabo Inc. All rights reserved. | collaboproh@gmail.com | +91 84481 19359</span>
           <div className="flex items-center gap-5 text-[11px] text-gray-500">
             <a href="/privacy" className="hover:text-gray-800">Privacy Policy</a>
             <a href="/terms" className="hover:text-gray-800">Terms &amp; Conditions</a>
