@@ -434,17 +434,10 @@ const CollabEarnBanner = ({ handleInviteFriendsClick }) => {
             </h2>
           </div>
 
-          {/* Social proof */}
-          <div className="flex items-center gap-3">
-            <div className="flex -space-x-2">
-              {['bg-pink-400','bg-yellow-400','bg-blue-400','bg-green-400'].map((c,i) => (
-                <div key={i} className={`w-8 h-8 rounded-full border-2 border-white/30 ${c} flex items-center justify-center text-[11px] font-black text-white`}>{['R','S','A','P'][i]}</div>
-              ))}
-            </div>
-            <p className="text-[14px] font-semibold" style={{color:'rgba(255,255,255,0.75)'}}>
-              <span className="text-white font-black">2,400+ creators</span> already earning with Collabo
-            </p>
-          </div>
+          {/* Tagline */}
+          <p className="text-[15px] font-semibold" style={{color:'rgba(255,255,255,0.8)'}}>
+            <span className="text-white font-black">Start with Collabo</span> — shop, share and earn.
+          </p>
 
           {/* CTA */}
           <div className="flex items-center">
