@@ -1,43 +1,75 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  ArrowRight, BarChart3, Building2, CheckCircle2, ChevronDown,
-  Copy, Check, Globe, Layers, Link2, Mail, Percent, Sparkles,
-  TrendingUp, Users, Wallet, Zap, FileText, ExternalLink, Play,
+  ArrowRight,
+  BarChart3,
+  Building2,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  FileText,
+  Link2,
+  Mail,
+  MousePointerClick,
+  Play,
+  Share2,
+  ShieldCheck,
+  Store,
+  UserPlus,
+  Wallet,
+  Zap,
 } from 'lucide-react';
 
-const HIGHLIGHTS = [
-  { icon: Layers, value: 'Millions+', label: 'products & growing vendors' },
-  { icon: Percent, value: '10%', label: 'direct referral reward' },
-  { icon: Users, value: '3%', label: 'second-level reward' },
-  { icon: Sparkles, value: 'Lifetime', label: 'eligible future earnings' },
-  { icon: Wallet, value: 'Direct Bank', label: 'wallet & fast payouts' },
+const MARKETPLACE_CATEGORIES = [
+  { name: 'Fashion & Apparel', note: '10% Direct L1', img: '/images/seller-strip-dress.jpg' },
+  { name: 'Electronics & Audio', note: '10% Direct L1', img: '/images/seller-strip-headphones.jpg' },
+  { name: 'Beauty & Skincare', note: '10% + 3% L2', img: '/images/seller-strip-beauty.jpg' },
+  { name: 'Home & Furniture', note: '10% Direct L1', img: '/images/seller-strip-sofa.jpg' },
+  { name: 'Kids & Toys', note: '10% + 3% L2', img: '/images/seller-strip-teddy.jpg' },
 ];
 
-const TICKER_ITEMS = [
-  { tier: '10% Direct', cat: 'Wireless Earbuds', reward: '+₹249.90' },
-  { tier: '3% Level-2', cat: 'Korean Skincare Combo', reward: '+₹55.50' },
-  { tier: '10% Direct', cat: 'Ceramic Cookware Set', reward: '+₹320.00' },
-  { tier: '10% Direct', cat: 'Designer Ethnic Wear', reward: '+₹189.00' },
-  { tier: '3% Level-2', cat: 'Smart LED Desk Lamp', reward: '+₹63.00' },
-  { tier: '10% Direct', cat: 'Ergonomic Laptop Stand', reward: '+₹149.00' },
-  { tier: 'Lifetime L1', cat: 'Repeat Home Order', reward: '+₹215.00' },
+const COMMISSION_TIERS = [
+  {
+    rate: '10%',
+    badge: 'Level-1 · Direct',
+    title: 'Direct Referral Reward: 10%',
+    desc: 'Earn a flat 10% commission on every eligible order placed directly through your storewide or product referral links.',
+    accent: 'text-[#F26B3A]',
+    pillBg: 'bg-[#FFE6DC] text-[#F26B3A]',
+  },
+  {
+    rate: '3%',
+    badge: 'Level-2 · Network',
+    title: 'Second-Level Referral Reward: 3%',
+    desc: 'Earn an extra 3% automatically whenever shoppers you referred share Collabo and generate eligible orders.',
+    accent: 'text-[#1B6B6B]',
+    pillBg: 'bg-[#E6F3F3] text-[#1B6B6B]',
+  },
+  {
+    rate: 'Lifetime',
+    badge: 'Programme Terms',
+    title: 'Lifetime Earning Potential',
+    desc: 'Receive ongoing rewards on eligible future purchases made by referred customers, according to Collabo programme terms.',
+    accent: 'text-[#0C2538]',
+    pillBg: 'bg-[#FDF3E7] text-[#0C2538]',
+  },
 ];
 
 const INITIAL_CONVERSIONS = [
-  { id: 'ORD-849210', product: 'Wireless ANC Earbuds Pro', level: 'L1 · 10%', orderValue: 2499, reward: 249.9, status: 'Credited', time: '12 mins ago' },
-  { id: 'ORD-849184', product: 'Minimalist Ceramic Cookware Set', level: 'L1 · 10%', orderValue: 3200, reward: 320.0, status: 'Credited', time: '1 hr ago' },
-  { id: 'ORD-849102', product: 'Korean Glass Skin Serum Combo', level: 'L2 · 3%', orderValue: 1850, reward: 55.5, status: 'Credited', time: '3 hrs ago' },
-  { id: 'ORD-849047', product: 'Ergonomic Laptop Stand', level: 'L1 · 10%', orderValue: 1490, reward: 149.0, status: 'Pending Delivery', time: 'Today' },
-  { id: 'ORD-848991', product: 'Smart LED Desk Lamp', level: 'L2 · 3%', orderValue: 2100, reward: 63.0, status: 'Credited', time: 'Yesterday' },
+  { id: 'ORD-849210', product: 'Wireless ANC Earbuds Pro', level: 'L1 · 10%', reward: 249.9, status: 'Credited' },
+  { id: 'ORD-849184', product: 'Minimalist Ceramic Cookware Set', level: 'L1 · 10%', reward: 320.0, status: 'Credited' },
+  { id: 'ORD-849102', product: 'Korean Glass Skin Serum Combo', level: 'L2 · 3%', reward: 55.5, status: 'Credited' },
+  { id: 'ORD-849047', product: 'Ergonomic Laptop Stand', level: 'L1 · 10%', reward: 149.0, status: 'Pending Delivery' },
 ];
 
 const SIMULATED_SALES_POOL = [
-  { product: 'Portable Espresso Maker', level: 'L1 · 10%', orderValue: 2890, reward: 289.0 },
-  { product: 'Linen Summer Co-ord Set', level: 'L2 · 3%', orderValue: 2200, reward: 66.0 },
-  { product: 'Noise-Cancelling Headphones', level: 'L1 · 10%', orderValue: 3990, reward: 399.0 },
-  { product: 'Vitamin C Glow Trio Kit', level: 'L2 · 3%', orderValue: 1650, reward: 49.5 },
+  { product: 'Portable Espresso Maker', level: 'L1 · 10%', reward: 289.0 },
+  { product: 'Linen Summer Co-ord Set', level: 'L2 · 3%', reward: 66.0 },
+  { product: 'Noise-Cancelling Headphones', level: 'L1 · 10%', reward: 399.0 },
+  { product: 'Vitamin C Glow Trio Kit', level: 'L2 · 3%', reward: 49.5 },
 ];
 
 const WEEKLY_BARS = [
@@ -62,422 +94,519 @@ const DEMO_PAYOUTS = [
   { id: 'PAY-86109', date: '01 Nov 2026', bank: 'HDFC Bank •••• 4821', amount: 6400, status: 'Paid to Bank' },
 ];
 
+const HOW_IT_WORKS_STEPS = [
+  {
+    step: '1',
+    icon: UserPlus,
+    title: 'Register Free',
+    desc: 'Sign up in under 2 minutes with your email and mobile number — zero joining fees or follower minimums.',
+  },
+  {
+    step: '2',
+    icon: Link2,
+    title: 'Pick Products & Copy Links',
+    desc: 'Browse millions of products across verified vendors and copy your unique tracked referral links.',
+  },
+  {
+    step: '3',
+    icon: Share2,
+    title: 'Share With Your Audience',
+    desc: 'Post on Instagram, YouTube, WhatsApp, blogs, or Telegram — every click and conversion is tracked live.',
+  },
+  {
+    step: '4',
+    icon: Wallet,
+    title: 'Earn & Withdraw to Bank',
+    desc: 'Receive 10% direct + 3% second-level rewards in your Collabo Wallet and withdraw via IMPS/NEFT.',
+  },
+];
+
 const FAQS = [
   {
     q: 'How do the 10% direct and 3% second-level referral rewards work?',
-    a: 'When a shopper clicks your referral link and places an eligible order on Collabo, you earn a 10% direct (Level-1) referral reward on the order value. When shoppers you referred share Collabo with others and those second-level referrals place eligible orders, you earn an additional 3% (Level-2) reward automatically.',
+    a: 'You earn a 10% direct (Level-1) reward on eligible orders placed through your referral link. When shoppers you referred share Collabo with others and those second-level referrals place eligible orders, you automatically earn an extra 3% (Level-2) reward.',
   },
   {
     q: 'What does lifetime earning potential on eligible future purchases mean?',
-    a: 'Once a new customer registers or shops through your referral attribution under the programme rules, your referral relationship stays linked to their account so you can continue earning rewards on their eligible future purchases — subject to active programme terms and product eligibility.',
+    a: 'Once a new customer is linked to your referral under the programme terms, you can continue earning rewards on their eligible future purchases on Collabo, subject to active programme terms.',
   },
   {
-    q: 'Is there any fee or minimum follower count required to join?',
-    a: 'No. Joining the Collabo Affiliate Programme is 100% free with zero monthly fees. Established affiliate marketers, content creators, deal publishers, and everyday referrers can register and start sharing immediately.',
+    q: 'Is there any fee or minimum follower requirement to join?',
+    a: 'No. Joining the Collabo Affiliate Programme is completely free with zero monthly fees or minimum follower limits.',
   },
   {
-    q: 'How does the Collabo Wallet and bank withdrawal process work?',
-    a: 'Your tracked referral commissions appear in real time inside your dashboard. Once an order is delivered and clears the standard return/cancellation window, the reward moves from Pending to your Available Wallet Balance. You can withdraw directly to your verified bank account (account number + IFSC, minimum withdrawal ₹100) or use your wallet balance at checkout.',
+    q: 'How do Collabo Wallet and bank withdrawals work?',
+    a: 'Pending rewards move to your Available Wallet Balance after order delivery and the return window. You can withdraw directly to your bank account using Account Number + IFSC (minimum ₹100) or redeem at checkout.',
   },
   {
     q: 'What happens if a referred order is cancelled or returned?',
-    a: 'Pending rewards are linked to completed, non-returned orders. If a customer cancels an order before delivery or completes a return/refund, the associated pending reward for that order is automatically adjusted so balances remain accurate and transparent.',
-  },
-  {
-    q: 'Can I promote any product across Collabo?',
-    a: 'Yes — you can share a storewide referral link or generate product-specific links across our growing catalog of millions of products and verified vendors spanning Fashion, Electronics, Home & Kitchen, Beauty, Kids, and more.',
+    a: 'If a customer cancels before delivery or completes a return/refund, the pending reward for that order is automatically adjusted.',
   },
 ];
 
 const PROGRAMME_TERMS = [
-  'Direct referrals earn 10% and second-level referrals earn 3% on eligible completed orders, calculated on the net eligible product value.',
+  'Direct referrals earn 10% and second-level referrals earn 3% on eligible completed orders, calculated on net eligible product value.',
   'Lifetime attribution applies to eligible future purchases made by referred accounts in accordance with active Collabo Affiliate Programme terms.',
-  'Commissions remain in Pending status until order delivery and completion of the return/cancellation window, after which they credit to your withdrawable Wallet.',
-  'Bank withdrawals require valid bank account and IFSC details and are subject to minimum withdrawal thresholds (₹100) and standard verification.',
-  'Self-referrals, fraudulent traffic, misleading claims, or policy violations may result in reward reversal or account suspension.',
-  'Collabo reserves the right to update reward rates, eligible categories, or programme terms with prior notice on the platform.',
+  'Rewards remain Pending until delivery and completion of the return/cancellation window before crediting to your withdrawable Wallet.',
+  'Bank withdrawals require valid bank account and IFSC details (minimum withdrawal ₹100) and standard verification.',
+  'Self-referrals, fraudulent traffic, or policy violations may result in reward reversal or account suspension.',
 ];
 
-/* Rich Multi-Layer Animated Vector Scene Illustrations for the 4 Onboarding Steps */
-function StepSvgIllustration({ type }) {
-  switch (type) {
-    case 'register':
-      return (
-        <svg viewBox="0 0 220 150" fill="none" className="w-full h-36 select-none" aria-hidden="true">
-          <defs>
-            <linearGradient id="regBg" x1="0" y1="0" x2="220" y2="150" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#EAF5F5" />
-              <stop offset="100%" stopColor="#FFF5F0" />
-            </linearGradient>
-            <linearGradient id="phoneGrad" x1="72" y1="18" x2="148" y2="132" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#13384C" />
-              <stop offset="100%" stopColor="#0C2538" />
-            </linearGradient>
-          </defs>
-          <rect x="8" y="8" width="204" height="134" rx="24" fill="url(#regBg)" />
-          <circle cx="52" cy="44" r="24" fill="#1B6B6B" fillOpacity="0.1" />
-          <circle cx="172" cy="112" r="22" fill="#F26B3A" fillOpacity="0.12" />
+function useAnimatedNumber(target, duration = 320) {
+  const [display, setDisplay] = useState(target);
+  const currentRef = useRef(target);
 
-          {/* Floating Phone Body */}
-          <motion.g
-            animate={{ y: [0, -4, 0] }}
-            transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
-          >
-            <rect x="74" y="20" width="72" height="110" rx="16" fill="url(#phoneGrad)" />
-            <rect x="80" y="28" width="60" height="94" rx="11" fill="#FFFFFF" />
-            <rect x="100" y="23" width="20" height="3" rx="1.5" fill="#476678" />
-            {/* Profile Avatar inside phone */}
-            <circle cx="110" cy="54" r="13" fill="#EAF5F5" stroke="#1B6B6B" strokeWidth="2.2" />
-            <circle cx="110" cy="50" r="4.5" fill="#1B6B6B" />
-            <path d="M101 62C102.5 57.8 106 56 110 56C114 56 117.5 57.8 119 62" stroke="#1B6B6B" strokeWidth="2.2" strokeLinecap="round" />
-            {/* Form Input Bars */}
-            <rect x="90" y="74" width="40" height="6" rx="3" fill="#E2E8F0" />
-            <rect x="90" y="85" width="32" height="6" rx="3" fill="#E2E8F0" />
-            {/* Coral CTA pill inside phone */}
-            <rect x="90" y="99" width="40" height="12" rx="6" fill="#F26B3A" />
-            <rect x="100" y="103.5" width="20" height="3" rx="1.5" fill="#FFFFFF" />
-          </motion.g>
+  useEffect(() => {
+    const startVal = currentRef.current;
+    if (startVal === target) return;
+    let rafId;
+    const startTime = performance.now();
 
-          {/* Floating Verified Check Badge */}
-          <motion.g
-            animate={{ y: [0, -6, 0], scale: [1, 1.06, 1] }}
-            transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
-          >
-            <circle cx="152" cy="40" r="16" fill="#10B981" />
-            <circle cx="152" cy="40" r="19" stroke="#10B981" strokeOpacity="0.25" strokeWidth="3" />
-            <path d="M145.5 40L150 44.5L158.5 35.5" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-          </motion.g>
+    const tick = (now) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = Math.round(startVal + (target - startVal) * eased);
+      currentRef.current = next;
+      setDisplay(next);
+      if (t < 1) rafId = requestAnimationFrame(tick);
+    };
 
-          {/* Floating "2 min" Speed Pill */}
-          <motion.g
-            animate={{ y: [0, 5, 0] }}
-            transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut', delay: 0.4 }}
-          >
-            <rect x="24" y="88" width="54" height="24" rx="12" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1.2" />
-            <circle cx="36" cy="100" r="4" fill="#F26B3A" />
-            <rect x="45" y="97.5" width="24" height="5" rx="2.5" fill="#0C2538" />
-          </motion.g>
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [target, duration]);
 
-          {/* Sparkles */}
-          <motion.path
-            d="M52 34L54 39L59 41L54 43L52 48L50 43L45 41L50 39Z"
-            fill="#F26B3A"
-            animate={{ scale: [0.85, 1.15, 0.85], opacity: [0.7, 1, 0.7] }}
-            transition={{ duration: 2.4, repeat: Infinity }}
-            style={{ transformOrigin: '52px 41px' }}
-          />
-        </svg>
-      );
-
-    case 'links':
-      return (
-        <svg viewBox="0 0 220 150" fill="none" className="w-full h-36 select-none" aria-hidden="true">
-          <defs>
-            <linearGradient id="linkBg" x1="0" y1="0" x2="220" y2="150" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFF4EE" />
-              <stop offset="100%" stopColor="#EAF5F5" />
-            </linearGradient>
-          </defs>
-          <rect x="8" y="8" width="204" height="134" rx="24" fill="url(#linkBg)" />
-
-          {/* Left Product Card */}
-          <motion.g
-            animate={{ y: [0, -5, 0] }}
-            transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
-          >
-            <rect x="26" y="34" width="66" height="82" rx="14" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.5" />
-            {/* Shopping Bag Icon inside card */}
-            <rect x="42" y="52" width="34" height="32" rx="7" fill="#1B6B6B" />
-            <path d="M51 52V47C51 42.6 54.6 39 59 39C63.4 39 67 42.6 67 47V52" stroke="#0C2538" strokeWidth="2.5" strokeLinecap="round" />
-            <circle cx="59" cy="68" r="5" fill="#F26B3A" />
-            <rect x="38" y="93" width="42" height="5" rx="2.5" fill="#CBD5E1" />
-            <rect x="46" y="102" width="26" height="5" rx="2.5" fill="#1B6B6B" fillOpacity="0.4" />
-          </motion.g>
-
-          {/* Animated Dashed Connection Beam */}
-          <motion.path
-            d="M96 75H132"
-            stroke="#F26B3A"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeDasharray="5 6"
-            animate={{ strokeDashoffset: [22, 0] }}
-            transition={{ duration: 1.1, repeat: Infinity, ease: 'linear' }}
-          />
-
-          {/* Right Magic Referral Link Card */}
-          <motion.g
-            animate={{ y: [0, 5, 0] }}
-            transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut', delay: 0.3 }}
-          >
-            <rect x="130" y="38" width="66" height="74" rx="14" fill="#0C2538" />
-            {/* Chain Link Graphic */}
-            <path d="M155 68H171" stroke="#F26B3A" strokeWidth="3" strokeLinecap="round" />
-            <path d="M159 58H151C146 58 142 62 142 68C142 74 146 78 151 78H159" stroke="#5EEAD4" strokeWidth="3" strokeLinecap="round" />
-            <path d="M167 58H175C180 58 184 62 184 68C184 74 180 78 175 78H167" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
-            {/* Copy Pill */}
-            <rect x="142" y="90" width="42" height="12" rx="6" fill="#F26B3A" />
-            <rect x="151" y="94.5" width="24" height="3" rx="1.5" fill="#FFFFFF" />
-          </motion.g>
-
-          {/* Floating 10% Badge */}
-          <motion.g
-            animate={{ scale: [1, 1.08, 1] }}
-            transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
-            style={{ transformOrigin: '112px 42px' }}
-          >
-            <rect x="92" y="26" width="40" height="22" rx="11" fill="#F26B3A" />
-            <text x="112" y="40.5" textAnchor="middle" fill="#FFFFFF" fontSize="10" fontWeight="800">10%</text>
-          </motion.g>
-        </svg>
-      );
-
-    case 'share':
-      return (
-        <svg viewBox="0 0 220 150" fill="none" className="w-full h-36 select-none" aria-hidden="true">
-          <defs>
-            <linearGradient id="shareBg" x1="0" y1="0" x2="220" y2="150" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#EAF5F5" />
-              <stop offset="100%" stopColor="#EFF6FF" />
-            </linearGradient>
-          </defs>
-          <rect x="8" y="8" width="204" height="134" rx="24" fill="url(#shareBg)" />
-
-          {/* Expanding Signal Ripples */}
-          <motion.circle
-            cx="110"
-            cy="75"
-            r="24"
-            stroke="#1B6B6B"
-            strokeWidth="2"
-            animate={{ r: [22, 56], opacity: [0.55, 0] }}
-            transition={{ duration: 2.4, repeat: Infinity, ease: 'easeOut' }}
-          />
-          <motion.circle
-            cx="110"
-            cy="75"
-            r="24"
-            stroke="#F26B3A"
-            strokeWidth="2"
-            animate={{ r: [22, 56], opacity: [0.5, 0] }}
-            transition={{ duration: 2.4, repeat: Infinity, ease: 'easeOut', delay: 1.2 }}
-          />
-
-          {/* Connector Lines */}
-          <path d="M110 75L54 46" stroke="#1B6B6B" strokeOpacity="0.35" strokeWidth="2" strokeDasharray="4 4" />
-          <path d="M110 75L168 44" stroke="#F26B3A" strokeOpacity="0.4" strokeWidth="2" strokeDasharray="4 4" />
-          <path d="M110 75L166 108" stroke="#1B6B6B" strokeOpacity="0.35" strokeWidth="2" strokeDasharray="4 4" />
-          <path d="M110 75L54 106" stroke="#F26B3A" strokeOpacity="0.4" strokeWidth="2" strokeDasharray="4 4" />
-
-          {/* Center Creator Broadcast Hub */}
-          <circle cx="110" cy="75" r="22" fill="#0C2538" />
-          <path d="M101 75L118 66L114 84L109 78L101 75Z" fill="#F26B3A" />
-          <path d="M109 78L118 66" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" />
-
-          {/* 4 Orbiting Audience Nodes */}
-          {[
-            { cx: 52, cy: 44, bg: '#F26B3A', delay: 0 },
-            { cx: 168, cy: 44, bg: '#1B6B6B', delay: 0.4 },
-            { cx: 168, cy: 108, bg: '#0C2538', delay: 0.8 },
-            { cx: 52, cy: 108, bg: '#10B981', delay: 1.2 },
-          ].map((node, i) => (
-            <motion.g
-              key={i}
-              animate={{ y: [0, i % 2 === 0 ? -5 : 5, 0] }}
-              transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut', delay: node.delay }}
-            >
-              <circle cx={node.cx} cy={node.cy} r="14" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.5" />
-              <circle cx={node.cx} cy={node.cy - 2} r="4" fill={node.bg} />
-              <path
-                d={`M${node.cx - 6} ${node.cy + 7}C${node.cx - 4.5} ${node.cy + 3.5} ${node.cx + 4.5} ${node.cy + 3.5} ${node.cx + 6} ${node.cy + 7}`}
-                stroke={node.bg}
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            </motion.g>
-          ))}
-        </svg>
-      );
-
-    default:
-      return (
-        <svg viewBox="0 0 220 150" fill="none" className="w-full h-36 select-none" aria-hidden="true">
-          <defs>
-            <linearGradient id="earnBg" x1="0" y1="0" x2="220" y2="150" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#FFF5F0" />
-              <stop offset="100%" stopColor="#ECFDF5" />
-            </linearGradient>
-            <linearGradient id="walletGrad" x1="56" y1="54" x2="156" y2="122" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#1B6B6B" />
-              <stop offset="100%" stopColor="#0C2538" />
-            </linearGradient>
-          </defs>
-          <rect x="8" y="8" width="204" height="134" rx="24" fill="url(#earnBg)" />
-
-          {/* Bank Card peeking out top of wallet */}
-          <motion.g
-            animate={{ y: [0, -4, 0] }}
-            transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
-          >
-            <rect x="74" y="38" width="76" height="44" rx="10" fill="#F26B3A" transform="rotate(-6 74 38)" />
-            <rect x="84" y="48" width="18" height="11" rx="2.5" fill="#FDE68A" transform="rotate(-6 84 48)" />
-          </motion.g>
-
-          {/* Sleek Teal-Navy Wallet Body */}
-          <rect x="56" y="58" width="102" height="66" rx="16" fill="url(#walletGrad)" />
-          <rect x="122" y="80" width="42" height="22" rx="11" fill="#091C2B" stroke="#5EEAD4" strokeOpacity="0.4" strokeWidth="1.5" />
-          <circle cx="134" cy="91" r="4.5" fill="#F26B3A" />
-
-          {/* Floating Rupee Coin dropping into Wallet */}
-          <motion.g
-            animate={{ y: [0, 10, 0] }}
-            transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
-          >
-            <circle cx="96" cy="34" r="14" fill="#F59E0B" stroke="#FFFFFF" strokeWidth="2.5" />
-            <text x="96" y="39" textAnchor="middle" fill="#FFFFFF" fontSize="13" fontWeight="900">₹</text>
-          </motion.g>
-
-          {/* Upward Growth Arrow Badge */}
-          <motion.g
-            animate={{ y: [0, -5, 0] }}
-            transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut', delay: 0.5 }}
-          >
-            <circle cx="174" cy="54" r="16" fill="#FFFFFF" stroke="#10B981" strokeWidth="2" />
-            <path d="M167 59L173 53L176 56L181 49" stroke="#10B981" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M177 49H181V53" stroke="#10B981" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-          </motion.g>
-        </svg>
-      );
-  }
+  return display;
 }
 
-/* Animated Two-Tier Referral Flow Diagram */
-function ReferralFlowDiagram() {
+const HERO_CONVEYOR_CARDS = [
+  { id: 'reel-video', type: 'reel' },
+  { id: 'share-earn', type: 'share' },
+  { id: 'tier-curve', type: 'curve' },
+  { id: 'bank-payout', type: 'payout' },
+];
+
+const REEL_REVIEW_LINES = [
+  '"Best ANC under ₹2.5K!"',
+  '"40hr battery · Deep bass"',
+  '"Tap Share · Earn 10% L1"',
+];
+
+/** Metapic-style right-to-left stepped card conveyor that slots each card into the phone's hero section */
+function HeroPhoneConveyor({ prefersReduced }) {
+  const [step, setStep] = useState(0);
+  const [reelLine, setReelLine] = useState(0);
+  const reelVideoRef = useRef(null);
+  const isReelCenter = !prefersReduced && step % HERO_CONVEYOR_CARDS.length === 0;
+
+  useEffect(() => {
+    if (prefersReduced) return;
+    const timer = setInterval(() => {
+      setStep((s) => s + 1);
+    }, 2800);
+    return () => clearInterval(timer);
+  }, [prefersReduced]);
+
+  useEffect(() => {
+    const video = reelVideoRef.current;
+    if (video) {
+      if (isReelCenter) {
+        video.currentTime = 0;
+        const playPromise = video.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {});
+        }
+      } else {
+        video.pause();
+      }
+    }
+
+    if (!isReelCenter) {
+      setReelLine(0);
+      return;
+    }
+    const t1 = setTimeout(() => setReelLine(1), 900);
+    const t2 = setTimeout(() => setReelLine(2), 1800);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [isReelCenter]);
+
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-7 shadow-sm overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#1B6B6B]">Visual Reward Engine</span>
-          <h3 className="text-base sm:text-lg font-extrabold text-[#0C2538]">How One Link Multiplies Into Lifetime Earnings</h3>
+    <div className="rounded-[26px] bg-gradient-to-br from-[#E6F3F3] via-[#EDF7F7] to-[#FFF1EA] py-6 sm:py-8 px-4 sm:px-6 relative overflow-hidden">
+      {/* Centered Sleek iPhone Frame (Narrower & Taller) */}
+      <div className="relative mx-auto w-[196px] sm:w-[210px] rounded-[34px] border-[6px] border-[#0C2538] bg-white shadow-2xl overflow-hidden z-10">
+        {/* Status Bar + Dynamic Island */}
+        <div className="px-4 pt-2 pb-1 flex items-center justify-between text-[8.5px] font-bold text-[#0C2538]">
+          <span>9:41</span>
+          <span className="w-12 h-3 rounded-full bg-[#0C2538]" />
+          <span>5G</span>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          Auto-Attributed
-        </span>
+
+        {/* App Header */}
+        <div className="px-3 py-1 flex items-center justify-between">
+          <span className="text-[10.5px] font-extrabold text-[#0C2538]">Creator Reels</span>
+          <span className="text-[8.5px] font-bold text-[#F26B3A]">10% Direct</span>
+        </div>
+
+        {/* Filter Pills */}
+        <div className="px-3 pb-2 flex items-center gap-1">
+          <span className="px-2 py-0.5 rounded-full bg-[#0C2538] text-white text-[7.5px] font-bold">Reels</span>
+          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[7.5px] font-semibold">Reviews</span>
+          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[7.5px] font-semibold">Top Picks</span>
+        </div>
+
+        {/* Reserved Hero Card Slot inside Phone (active conveyor card lands right here) */}
+        <div className="h-[138px] mx-2.5 mb-2 rounded-xl bg-slate-50/70 border border-dashed border-slate-200/80" />
+
+        {/* Bottom 2-Column Mini Product Review Grid */}
+        <div className="px-2.5 pb-2 grid grid-cols-2 gap-1.5">
+          <div className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 p-1.5">
+            <div className="h-16 rounded-md overflow-hidden mb-1">
+              <img src="/images/seller-strip-beauty.jpg" alt="Skincare Review" className="w-full h-full object-cover" />
+            </div>
+            <p className="text-[8px] font-extrabold text-[#0C2538] truncate">Serum Review</p>
+            <p className="text-[7.5px] font-bold text-[#1B6B6B]">+₹185 (10%)</p>
+          </div>
+          <div className="rounded-lg bg-[#F8FAFC] border border-slate-200/80 p-1.5">
+            <div className="h-16 rounded-md overflow-hidden mb-1">
+              <img src="/images/seller-strip-dress.jpg" alt="Fashion Try-On Reel" className="w-full h-full object-cover" />
+            </div>
+            <p className="text-[8px] font-extrabold text-[#0C2538] truncate">Try-On Reel</p>
+            <p className="text-[7.5px] font-bold text-[#F26B3A]">+₹189 (10%)</p>
+          </div>
+        </div>
+
+        {/* Bottom Home Indicator Bar */}
+        <div className="py-2 flex justify-center bg-white">
+          <span className="w-14 h-1 rounded-full bg-slate-300" />
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-11 items-center gap-3">
-        {/* Node 1: You */}
-        <motion.div
-          whileHover={{ y: -3 }}
-          className="md:col-span-3 rounded-2xl bg-[#0C2538] text-white p-4 text-center shadow-md"
-        >
-          <div className="w-10 h-10 rounded-xl bg-[#F26B3A] mx-auto flex items-center justify-center mb-2">
-            <Sparkles className="w-5 h-5 text-white" />
-          </div>
-          <p className="text-xs font-extrabold">You Share Link</p>
-          <p className="text-[11px] text-teal-200 mt-0.5">Instagram · YouTube · WhatsApp</p>
-        </motion.div>
+      {/* Stepped Right-to-Left Conveyor Track Aligned to Phone's Hero Section */}
+      <div className="pointer-events-none absolute inset-x-0 top-[104px] sm:top-[112px] h-[132px] z-20 flex items-center justify-center">
+        {HERO_CONVEYOR_CARDS.map((card, idx) => {
+          const total = HERO_CONVEYOR_CARDS.length;
+          let pos = (idx - step) % total;
+          if (pos < 0) pos += total;
+          if (pos === 3) pos = -1; // -1 (left), 0 (in phone hero), +1 (right), +2 (offscreen right)
 
-        {/* Animated Arrow 1 */}
-        <div className="md:col-span-1 flex items-center justify-center py-1">
-          <svg viewBox="0 0 60 24" className="w-12 h-6 hidden md:block" fill="none">
-            <motion.path
-              d="M2 12H54"
-              stroke="#F26B3A"
-              strokeWidth="2.5"
-              strokeDasharray="6 6"
-              animate={{ strokeDashoffset: [24, 0] }}
-              transition={{ duration: 1.2, repeat: Infinity, ease: 'linear' }}
-            />
-            <path d="M48 6L55 12L48 18" stroke="#F26B3A" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <ArrowRight className="w-5 h-5 text-[#F26B3A] md:hidden rotate-90" />
-        </div>
+          const isWrappingToRight = pos === 2 && step > 0;
+          const isCenter = pos === 0;
+          const isVisible = pos === -1 || pos === 0 || pos === 1;
+          const playActive = isCenter && !prefersReduced;
 
-        {/* Node 2: Level 1 */}
-        <motion.div
-          whileHover={{ y: -3 }}
-          className="md:col-span-3 rounded-2xl bg-[#FFF3EE] border border-[#F26B3A]/30 p-4 text-center"
-        >
-          <span className="inline-block text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-[#F26B3A] text-white mb-2">
-            Level 1 · 10%
-          </span>
-          <p className="text-xs font-extrabold text-[#0C2538]">Direct Referrals Shop</p>
-          <p className="text-[11px] text-slate-600 mt-0.5">You earn <strong className="text-[#F26B3A]">10%</strong> on eligible orders + future purchases</p>
-        </motion.div>
+          return (
+            <motion.div
+              key={card.id}
+              initial={false}
+              animate={{
+                x: pos * 194,
+                y: 0,
+                rotate: 0,
+                scale: isCenter ? 1 : 0.94,
+                opacity: isVisible ? 1 : 0,
+              }}
+              transition={
+                isWrappingToRight || prefersReduced
+                  ? { duration: 0 }
+                  : { duration: 0.72, ease: [0.22, 1, 0.36, 1] }
+              }
+              style={{ zIndex: isCenter ? 30 : 20 }}
+              className="absolute w-[170px] sm:w-[178px] h-[126px]"
+            >
+              {card.type === 'reel' && (
+                <div className="w-full h-full rounded-xl overflow-hidden relative bg-slate-900 shadow-lg border border-white/80">
+                  <video
+                    ref={reelVideoRef}
+                    src="/videos/creator-product-review.mp4"
+                    poster="/images/creators-hero-portrait.jpg"
+                    muted
+                    loop
+                    playsInline
+                    preload="auto"
+                    aria-label="Influencer Product Review Reel"
+                    className="w-full h-full object-cover object-top"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0C2538]/90 via-transparent to-black/20" />
+                  <motion.div
+                    animate={playActive ? { y: [0, -2, 0] } : { y: 0 }}
+                    transition={playActive ? { duration: 1.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.25 }}
+                    className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-[#F26B3A] text-white text-[7.5px] font-extrabold shadow-sm"
+                  >
+                    +₹249 · 10% L1
+                  </motion.div>
+                  <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-black/60 text-white text-[7.5px] font-bold flex items-center gap-1">
+                    {playActive ? (
+                      <span className="flex items-end gap-[1.5px] h-2" aria-hidden="true">
+                        {[0, 1, 2].map((bar) => (
+                          <motion.span
+                            key={bar}
+                            animate={{ height: ['3px', '8px', '4px'] }}
+                            transition={{
+                              duration: 0.55,
+                              repeat: Infinity,
+                              delay: bar * 0.14,
+                              ease: 'easeInOut',
+                            }}
+                            className="w-[1.5px] rounded-full bg-emerald-400"
+                          />
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-400 opacity-60" />
+                    )}
+                    {playActive ? 'Playing' : '0:28 Reel'}
+                  </div>
+                  <motion.div
+                    animate={playActive ? { opacity: 0, scale: 0.65 } : { opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.25 }}
+                    className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                  >
+                    <span className="relative w-7 h-7 rounded-full bg-white/95 text-[#0C2538] flex items-center justify-center shadow-md">
+                      <Play className="w-3 h-3 fill-current ml-0.5" />
+                    </span>
+                  </motion.div>
+                  <motion.div
+                    animate={playActive ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
+                    transition={{ duration: 0.28, ease: 'easeOut' }}
+                    className="absolute bottom-[27px] left-2 right-2 flex items-center justify-between gap-1 pointer-events-none"
+                  >
+                    <motion.div
+                      key={reelLine}
+                      initial={playActive ? { opacity: 0, y: 4 } : false}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.25 }}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm text-white shadow-sm max-w-[116px]"
+                    >
+                      <span className="flex items-center gap-[1.5px] shrink-0" aria-hidden="true">
+                        {[0, 1, 2].map((bar) => (
+                          <motion.span
+                            key={bar}
+                            animate={playActive ? { height: ['3px', '7px', '3px'] } : { height: '3px' }}
+                            transition={{
+                              duration: 0.45,
+                              repeat: Infinity,
+                              delay: bar * 0.12,
+                              ease: 'easeInOut',
+                            }}
+                            className="w-[1.5px] rounded-full bg-[#F26B3A]"
+                          />
+                        ))}
+                      </span>
+                      <span className="text-[6.8px] font-bold truncate">
+                        {REEL_REVIEW_LINES[reelLine]}
+                      </span>
+                    </motion.div>
+                    <div className="inline-flex items-center gap-1 px-1 py-0.5 rounded-md bg-white/95 shadow-sm shrink-0">
+                      <img
+                        src="/images/seller-strip-headphones.jpg"
+                        alt=""
+                        className="w-3 h-3 rounded object-cover"
+                      />
+                      <span className="text-[6.8px] font-extrabold text-[#0C2538]">₹2,499</span>
+                    </div>
+                  </motion.div>
+                  <div className="absolute bottom-2 left-2 right-2 flex items-end justify-between gap-1 text-white">
+                    <div>
+                      <p className="text-[8.5px] font-extrabold leading-tight">ANC Earbuds Review</p>
+                      <p className="text-[7px] text-slate-200">4.9★ · 18.4K views</p>
+                    </div>
+                    <span className="px-1.5 py-0.5 rounded-full bg-white text-[#0C2538] text-[7px] font-extrabold shrink-0">
+                      Share
+                    </span>
+                  </div>
+                  <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-white/25">
+                    <motion.div
+                      animate={playActive ? { width: ['0%', '100%'] } : { width: '0%' }}
+                      transition={playActive ? { duration: 2.6, ease: 'linear' } : { duration: 0.2 }}
+                      className="h-full bg-[#F26B3A]"
+                    />
+                  </div>
+                </div>
+              )}
 
-        {/* Animated Arrow 2 */}
-        <div className="md:col-span-1 flex items-center justify-center py-1">
-          <svg viewBox="0 0 60 24" className="w-12 h-6 hidden md:block" fill="none">
-            <motion.path
-              d="M2 12H54"
-              stroke="#1B6B6B"
-              strokeWidth="2.5"
-              strokeDasharray="6 6"
-              animate={{ strokeDashoffset: [24, 0] }}
-              transition={{ duration: 1.2, repeat: Infinity, ease: 'linear' }}
-            />
-            <path d="M48 6L55 12L48 18" stroke="#1B6B6B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <ArrowRight className="w-5 h-5 text-[#1B6B6B] md:hidden rotate-90" />
-        </div>
+              {card.type === 'share' && (
+                <div className="w-full h-full rounded-xl bg-gradient-to-br from-[#E6F2FF] to-[#D6E9FF] border border-white shadow-lg p-3 flex flex-col items-center justify-center text-center">
+                  <div className="flex items-center -space-x-2">
+                    <motion.span
+                      animate={playActive ? { y: [0, -4, 0] } : { y: 0 }}
+                      transition={playActive ? { duration: 2.2, repeat: Infinity, ease: 'easeInOut', delay: 0 } : { duration: 0.2 }}
+                      className="w-7 h-7 rounded-full bg-[#E6F3F3] text-[#1B6B6B] border-2 border-white flex items-center justify-center shadow-sm"
+                    >
+                      <Link2 className="w-3 h-3" />
+                    </motion.span>
+                    <motion.img
+                      src="/images/creators-hero-portrait.jpg"
+                      alt="Collabo Creator"
+                      animate={playActive ? { y: [0, -4, 0], scale: [1, 1.05, 1] } : { y: 0, scale: 1 }}
+                      transition={playActive ? { duration: 2.2, repeat: Infinity, ease: 'easeInOut', delay: 0.25 } : { duration: 0.2 }}
+                      className="w-8 h-8 rounded-full object-cover object-top border-2 border-white shadow-sm relative z-10"
+                    />
+                    <motion.span
+                      animate={playActive ? { y: [0, -4, 0] } : { y: 0 }}
+                      transition={playActive ? { duration: 2.2, repeat: Infinity, ease: 'easeInOut', delay: 0.5 } : { duration: 0.2 }}
+                      className="w-7 h-7 rounded-full bg-[#FFE6DC] text-[#F26B3A] border-2 border-white flex items-center justify-center shadow-sm"
+                    >
+                      <Wallet className="w-3 h-3" />
+                    </motion.span>
+                  </div>
+                  <p className="text-[11px] font-extrabold text-[#0C2538] mt-2">Share Reels &amp; Earn</p>
+                  <p className="text-[8.5px] font-semibold text-[#1B6B6B] mt-0.5">10% Direct · 3% Level-2</p>
+                </div>
+              )}
 
-        {/* Node 3: Level 2 */}
-        <motion.div
-          whileHover={{ y: -3 }}
-          className="md:col-span-3 rounded-2xl bg-[#EAF5F5] border border-[#1B6B6B]/30 p-4 text-center"
-        >
-          <span className="inline-block text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-[#1B6B6B] text-white mb-2">
-            Level 2 · 3%
-          </span>
-          <p className="text-xs font-extrabold text-[#0C2538]">Their Friends Shop</p>
-          <p className="text-[11px] text-slate-600 mt-0.5">You earn <strong className="text-[#1B6B6B]">3%</strong> extra automatically in your Wallet</p>
-        </motion.div>
+              {card.type === 'curve' && (
+                <div className="w-full h-full rounded-xl bg-gradient-to-br from-[#DDF1F1] to-[#C6E6E6] border border-white shadow-lg p-3 flex flex-col justify-between relative overflow-hidden">
+                  <div className="flex items-center justify-between">
+                    <span className="px-2 py-0.5 rounded-full bg-[#0C2538] text-white text-[8px] font-extrabold">
+                      10% + 3% Tier
+                    </span>
+                    <motion.span
+                      animate={playActive ? { opacity: [0, 1, 1, 0], y: [3, 0, 0, -3] } : { opacity: 0, y: 3 }}
+                      transition={playActive ? { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                      className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[7.5px] font-extrabold shadow-xs"
+                    >
+                      +₹249
+                    </motion.span>
+                  </div>
+
+                  <svg viewBox="0 0 120 34" fill="none" className="w-full h-8" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="walletAreaGrad" x1="0" y1="0" x2="0" y2="34" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stopColor="#1B6B6B" stopOpacity="0.28" />
+                        <stop offset="100%" stopColor="#1B6B6B" stopOpacity="0" />
+                      </linearGradient>
+                      <linearGradient id="walletLineGrad" x1="4" y1="25" x2="116" y2="7" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stopColor="#FFFFFF" />
+                        <stop offset="65%" stopColor="#1B6B6B" />
+                        <stop offset="100%" stopColor="#F26B3A" />
+                      </linearGradient>
+                    </defs>
+                    <motion.path
+                      d="M4 25 C24 23, 36 12, 58 15 C76 18, 92 6, 114 7 L114 34 L4 34 Z"
+                      fill="url(#walletAreaGrad)"
+                      animate={playActive ? { opacity: [0.35, 0.9, 0.35] } : { opacity: 0.55 }}
+                      transition={playActive ? { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                    />
+                    <motion.path
+                      d="M4 25 C24 23, 36 12, 58 15 C76 18, 92 6, 114 7"
+                      stroke="url(#walletLineGrad)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      initial={{ pathLength: 1 }}
+                      animate={playActive ? { pathLength: [0.25, 1, 1] } : { pathLength: 1 }}
+                      transition={playActive ? { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                    />
+                    <motion.circle
+                      cx={58}
+                      cy={15}
+                      r={6}
+                      fill="#F26B3A"
+                      fillOpacity="0.28"
+                      animate={
+                        playActive
+                          ? { cx: [4, 34, 58, 90, 114], cy: [25, 16, 15, 8, 7], r: [4, 7, 5, 7.5, 5], opacity: [0.6, 0.2, 0.6, 0.2, 0.6] }
+                          : { cx: 58, cy: 15, r: 4, opacity: 0 }
+                      }
+                      transition={playActive ? { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                    />
+                    <motion.circle
+                      cx={58}
+                      cy={15}
+                      r={3.5}
+                      fill="#0C2538"
+                      stroke="#FFFFFF"
+                      strokeWidth="1.5"
+                      animate={
+                        playActive
+                          ? { cx: [4, 34, 58, 90, 114], cy: [25, 16, 15, 8, 7] }
+                          : { cx: 58, cy: 15 }
+                      }
+                      transition={playActive ? { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                    />
+                  </svg>
+
+                  <div className="flex items-end justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-black text-[#0C2538]">Wallet: ₹34,570</p>
+                      <p className="text-[8px] font-semibold text-[#1B6B6B]">Lifetime Repeat Orders</p>
+                    </div>
+                    <div className="flex items-end gap-0.5 h-4">
+                      {[45, 70, 55, 100].map((h, bIdx) => (
+                        <motion.span
+                          key={bIdx}
+                          style={{ height: `${h}%` }}
+                          animate={
+                            playActive
+                              ? { scaleY: [0.55, 1, 0.65, 1] }
+                              : { scaleY: 0.85 }
+                          }
+                          transition={
+                            playActive
+                              ? { duration: 1.4, repeat: Infinity, ease: 'easeInOut', delay: bIdx * 0.14 }
+                              : { duration: 0.2 }
+                          }
+                          className={`w-1 origin-bottom rounded-t-sm ${bIdx === 3 ? 'bg-[#F26B3A]' : 'bg-[#1B6B6B]/60'}`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {card.type === 'payout' && (
+                <div className="w-full h-full rounded-xl bg-[#FFE6DC] border border-white shadow-lg p-3 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[8.5px] font-extrabold uppercase tracking-wider text-[#F26B3A]">
+                      Bank Payout
+                    </span>
+                    <motion.span
+                      animate={playActive ? { scale: [1, 1.12, 1] } : { scale: 1 }}
+                      transition={playActive ? { duration: 2, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                      className="w-6 h-6 rounded-full bg-white text-[#F26B3A] flex items-center justify-center shadow-xs"
+                    >
+                      <Building2 className="w-3 h-3" />
+                    </motion.span>
+                  </div>
+                  <div className="flex items-center gap-1.5 my-1">
+                    <span className="px-1.5 py-0.5 rounded bg-white text-[7.5px] font-bold text-[#0C2538]">Wallet</span>
+                    <div className="flex-1 h-1 rounded-full bg-white/70 relative overflow-hidden">
+                      <motion.span
+                        animate={playActive ? { x: ['-100%', '220%'] } : { x: '45%' }}
+                        transition={playActive ? { duration: 1.8, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                        className="absolute inset-y-0 left-0 w-1/2 rounded-full bg-[#F26B3A]"
+                      />
+                    </div>
+                    <span className="px-1.5 py-0.5 rounded bg-[#0C2538] text-[7.5px] font-bold text-white">Bank</span>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] font-extrabold text-[#0C2538] leading-snug">
+                      Direct IMPS / NEFT
+                    </p>
+                    <p className="text-[8px] font-semibold text-slate-600 mt-0.5">
+                      Account + IFSC · Min ₹100
+                    </p>
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-const HOW_IT_WORKS_STEPS = [
-  {
-    step: '01',
-    type: 'register',
-    title: 'Register Free',
-    desc: 'Create your Collabo account in under 2 minutes with your email and mobile number — zero joining fees.',
-  },
-  {
-    step: '02',
-    type: 'links',
-    title: 'Pick Products & Copy Links',
-    desc: 'Explore millions of products from our growing vendor network and generate your unique tracked referral links.',
-  },
-  {
-    step: '03',
-    type: 'share',
-    title: 'Share Anywhere',
-    desc: 'Share on Instagram, YouTube, WhatsApp, blogs, or Telegram. Every click and order is tracked in real time.',
-  },
-  {
-    step: '04',
-    type: 'wallet',
-    title: 'Earn & Withdraw to Bank',
-    desc: 'Receive 10% direct + 3% second-level rewards in your Collabo Wallet and withdraw directly to your bank account.',
-  },
-];
-
-const fadeUp = {
-  hidden: { opacity: 0, y: 24 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] } },
-};
-
 const CreatorsPage = () => {
   const navigate = useNavigate();
+  const prefersReduced = useReducedMotion();
+
   const [demoTab, setDemoTab] = useState('overview');
   const [copiedUrl, setCopiedUrl] = useState('');
   const [openFaq, setOpenFaq] = useState(0);
 
-  // Interactive Dashboard Demo Live State
+  // Interactive Dashboard Demo State
   const [conversions, setConversions] = useState(INITIAL_CONVERSIONS);
   const [demoStats, setDemoStats] = useState({
     clicks: 1482,
@@ -488,7 +617,7 @@ const CreatorsPage = () => {
   const [simIndex, setSimIndex] = useState(0);
   const [simToast, setSimToast] = useState(null);
 
-  // Interactive Earnings Estimator
+  // Earnings Calculator State
   const [directOrders, setDirectOrders] = useState(35);
   const [avgOrderValue, setAvgOrderValue] = useState(1500);
   const [l2Orders, setL2Orders] = useState(25);
@@ -497,6 +626,11 @@ const CreatorsPage = () => {
   const estL2Monthly = Math.round(l2Orders * avgOrderValue * 0.03);
   const estTotalMonthly = estDirectMonthly + estL2Monthly;
   const estAnnual = estTotalMonthly * 12;
+
+  const animDirectMonthly = useAnimatedNumber(estDirectMonthly);
+  const animL2Monthly = useAnimatedNumber(estL2Monthly);
+  const animTotalMonthly = useAnimatedNumber(estTotalMonthly);
+  const animAnnual = useAnimatedNumber(estAnnual);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -513,13 +647,7 @@ const CreatorsPage = () => {
   const handleSimulateSale = () => {
     const template = SIMULATED_SALES_POOL[simIndex % SIMULATED_SALES_POOL.length];
     const newId = `ORD-${849300 + simIndex * 17}`;
-    const newRow = {
-      id: newId,
-      ...template,
-      status: 'Credited',
-      time: 'Just now',
-    };
-    setConversions((prev) => [newRow, ...prev.slice(0, 5)]);
+    setConversions((prev) => [{ id: newId, ...template, status: 'Credited' }, ...prev.slice(0, 4)]);
     setDemoStats((prev) => ({
       clicks: prev.clicks + 3,
       l1Earned: template.level.startsWith('L1') ? Math.round((prev.l1Earned + template.reward) * 100) / 100 : prev.l1Earned,
@@ -529,7 +657,7 @@ const CreatorsPage = () => {
     setSimIndex((i) => i + 1);
     setSimToast(`+₹${template.reward.toFixed(2)} (${template.level}) credited from ${template.product}!`);
     setDemoTab('overview');
-    setTimeout(() => setSimToast(null), 3200);
+    setTimeout(() => setSimToast(null), 3000);
   };
 
   const scrollToSection = (id) => (e) => {
@@ -541,436 +669,347 @@ const CreatorsPage = () => {
   const maxWeeklyVal = Math.max(...WEEKLY_BARS.map((b) => b.l1 + b.l2));
 
   return (
-    <div className="min-h-screen bg-white text-[#0C2538] overflow-x-hidden">
-      {/* Inline keyframe for smooth marquee ticker */}
-      <style>{`
-        @keyframes collaboMarquee {
-          0% { transform: translateX(0); }
-          100% { transform: translateX(-50%); }
-        }
-        .collabo-marquee {
-          display: flex;
-          width: max-content;
-          animation: collaboMarquee 32s linear infinite;
-        }
-        .collabo-marquee:hover {
-          animation-play-state: paused;
-        }
-      `}</style>
-
-      {/* Sticky Top Navbar — matching SellOnCollabo */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-gray-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link to="/" className="flex items-center gap-2">
-              <img src="/collabo-logo.png" alt="Collabo" className="h-8 w-auto object-contain" />
+    <div className="min-h-screen bg-white text-[#0C2538] overflow-x-clip">
+      {/* 1. Amazon / Flipkart Style Clean Sticky Partner Header */}
+      <header className="sticky top-0 z-50 bg-white border-b border-slate-200/90 shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[68px] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 shrink-0">
+            <Link to="/" className="flex items-center">
+              <img src="/collabo-logo.png" alt="Collabo" className="h-10 sm:h-12 w-auto object-contain scale-[2.0] origin-left" />
             </Link>
-            <span className="hidden sm:inline-flex items-center text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#EAF5F5] text-[#1B6B6B]">
-              Affiliate Programme
+            <span className="hidden sm:inline-block text-[11px] font-bold px-2.5 py-0.5 rounded bg-[#E6F3F3] text-[#1B6B6B] ml-12 sm:ml-16">
+              Influencers
             </span>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-6 text-[13px] font-semibold">
-            <a href="#rewards" onClick={scrollToSection('rewards')} className="!text-slate-600 hover:!text-[#1B6B6B] transition-colors">Rewards</a>
-            <a href="#dashboard-demo" onClick={scrollToSection('dashboard-demo')} className="!text-slate-600 hover:!text-[#1B6B6B] transition-colors">Dashboard Demo</a>
-            <a href="#wallet" onClick={scrollToSection('wallet')} className="!text-slate-600 hover:!text-[#1B6B6B] transition-colors">Wallet &amp; Payouts</a>
-            <a href="#how-it-works" onClick={scrollToSection('how-it-works')} className="!text-slate-600 hover:!text-[#1B6B6B] transition-colors">How It Works</a>
-            <a href="#faq" onClick={scrollToSection('faq')} className="!text-slate-600 hover:!text-[#1B6B6B] transition-colors">FAQ &amp; Terms</a>
+          <nav className="hidden lg:flex items-center gap-6">
+            {[
+              { id: 'network', label: 'Catalog' },
+              { id: 'rewards', label: 'Commission Rates' },
+              { id: 'wallet', label: 'Dashboard & Wallet' },
+              { id: 'dashboard-demo', label: 'Live Demo' },
+              { id: 'how-it-works', label: 'How It Works' },
+              { id: 'faq', label: 'FAQ' },
+            ].map((nav) => (
+              <a
+                key={nav.id}
+                href={`#${nav.id}`}
+                onClick={scrollToSection(nav.id)}
+                className="text-xs font-semibold !text-slate-700 hover:!text-[#F26B3A] transition-colors"
+              >
+                {nav.label}
+              </a>
+            ))}
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3 shrink-0">
             <a
               href="mailto:info@collabo.co.in?subject=Collabo%20Affiliate%20Programme%20Enquiry"
-              className="hidden sm:inline-flex items-center gap-1.5 text-[13px] font-semibold !text-[#0C2538] hover:!text-[#F26B3A] px-3 py-2 transition-colors"
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold !text-[#0C2538] hover:!text-[#1B6B6B]"
             >
               <Mail className="w-3.5 h-3.5" /> Enquire
             </a>
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.98 }}
+            <button
               type="button"
               onClick={() => navigate('/register')}
-              className="bg-[#F26B3A] hover:bg-[#E05A2B] text-white text-[13px] font-bold px-5 py-2.5 rounded-full shadow-sm transition-colors inline-flex items-center gap-1.5"
+              className="rounded-lg bg-[#F26B3A] hover:bg-[#E05A2B] text-white text-xs font-bold px-5 py-2.5 shadow-sm transition-colors inline-flex items-center gap-1.5"
             >
-              Register Free <ArrowRight className="w-3.5 h-3.5" />
-            </motion.button>
+              Sign Up Free <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Clean Standard Two-Column Hero Section */}
-      <div className="flex flex-col bg-gradient-to-b from-[#F8FBFD] via-white to-white">
-        <section className="relative overflow-hidden">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 lg:py-20">
-            <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-10 lg:gap-12">
-              {/* Left Column: Clear Headline, Copy & CTAs */}
-              <motion.div
-                initial="hidden"
-                animate="visible"
-                variants={{
-                  hidden: {},
-                  visible: { transition: { staggerChildren: 0.08 } },
-                }}
-                className="lg:col-span-6"
-              >
-                <motion.div variants={fadeUp} className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#EAF5F5] border border-[#1B6B6B]/20 text-[#1B6B6B] text-xs font-bold mb-5">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  10% Direct · 3% Second-Level · Lifetime Potential
-                </motion.div>
-
-                <motion.h1 variants={fadeUp} className="text-3xl sm:text-5xl lg:text-[52px] font-extrabold text-[#0C2538] leading-[1.1] tracking-tight">
-                  Already an Affiliate Marketer?{' '}
-                  <span className="text-[#1B6B6B]">Discover Collabo.</span>
-                </motion.h1>
-
-                <motion.p variants={fadeUp} className="mt-5 text-[15px] sm:text-base text-slate-600 leading-relaxed max-w-xl">
-                  Promote <strong className="text-[#0C2538]">millions of products</strong> from our growing vendor network. Earn <strong className="text-[#0C2538]">10% direct</strong> and <strong className="text-[#0C2538]">3% second-level</strong> rewards with lifetime earning potential on eligible future purchases — tracked in real time with direct bank payouts.
-                </motion.p>
-
-                <motion.div variants={fadeUp} className="mt-8 flex flex-wrap items-center gap-3.5">
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -1 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={() => navigate('/register')}
-                    className="bg-[#F26B3A] hover:bg-[#E05A2B] text-white text-sm font-bold px-7 py-3.5 rounded-xl shadow-[0_8px_20px_rgba(242,107,58,0.28)] transition-all inline-flex items-center gap-2"
-                  >
-                    Register &amp; Start Referring <ArrowRight className="w-4 h-4" />
-                  </motion.button>
-                  <motion.a
-                    whileHover={{ scale: 1.02 }}
-                    href="#dashboard-demo"
-                    onClick={scrollToSection('dashboard-demo')}
-                    className="border border-slate-300 bg-white !text-[#0C2538] hover:border-[#0C2538] text-sm font-bold px-6 py-3.5 rounded-xl transition-colors inline-flex items-center gap-2"
-                  >
-                    <Play className="w-3.5 h-3.5 text-[#1B6B6B] fill-[#1B6B6B]" /> Interactive Demo
-                  </motion.a>
-                </motion.div>
-
-                <motion.div variants={fadeUp} className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-slate-500">
-                  <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#1B6B6B]" /> ₹0 Joining Fee</span>
-                  <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#1B6B6B]" /> Real-Time Attribution</span>
-                  <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-[#1B6B6B]" /> Direct Bank Payouts</span>
-                </motion.div>
-              </motion.div>
-
-              {/* Right Column: Clean Standard Bento Two-Card Editorial Layout */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-                className="lg:col-span-6"
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
-                  {/* Portrait Card */}
-                  <div className="sm:col-span-7 rounded-2xl overflow-hidden border border-slate-200/90 shadow-lg bg-[#F5F2EE] h-[340px] sm:h-[400px] relative">
-                    <img
-                      src="/images/creators-hero-portrait.jpg"
-                      alt="Collabo Affiliate Creator"
-                      className="w-full h-full object-cover object-[55%_12%]"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0C2538]/55 via-transparent to-transparent pointer-events-none" />
-                    <div className="absolute bottom-3.5 left-3.5 bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-full shadow-sm border border-slate-200/70 flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                      <span className="text-[11px] font-bold text-[#0C2538]">Live Commission Tracking</span>
-                    </div>
-                  </div>
-
-                  {/* Stacked SaaS Metric Cards */}
-                  <div className="sm:col-span-5 flex flex-col justify-between gap-4">
-                    {/* Top Dark Wallet Card */}
-                    <div className="rounded-2xl bg-[#0C2538] text-white p-5 shadow-lg flex-1 flex flex-col justify-between">
-                      <div>
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-teal-200">
-                          Collabo Wallet
-                        </p>
-                        <p className="text-3xl font-extrabold mt-2">₹34,570</p>
-                      </div>
-                      <div className="mt-4">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-400/20 text-emerald-200 text-[11px] font-bold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          +₹249.90 · 10% Direct Credited
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Bottom White Pillars Card */}
-                    <div className="rounded-2xl bg-white border border-slate-200/90 p-5 shadow-md flex-1 flex flex-col justify-center space-y-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-xl font-extrabold text-[#F26B3A]">10%</span>
-                        <span className="text-xs font-semibold text-slate-600 text-right">Direct referral reward</span>
-                      </div>
-                      <div className="h-px bg-slate-100" />
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-xl font-extrabold text-[#1B6B6B]">3%</span>
-                        <span className="text-xs font-semibold text-slate-600 text-right">Second-level reward</span>
-                      </div>
-                      <div className="h-px bg-slate-100" />
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-xl font-extrabold text-[#0C2538]">₹100</span>
-                        <span className="text-xs font-semibold text-slate-600 text-right">Min bank withdrawal</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            </div>
-          </div>
-        </section>
-
-        {/* 5-Column Icon Highlights Bar — matching /sell */}
-        <section className="shrink-0 bg-white border-y border-gray-200/90">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-5 lg:gap-y-0 lg:divide-x divide-gray-200">
-              {HIGHLIGHTS.map((item) => (
-                <div key={item.label} className="flex items-center justify-center gap-3 px-3">
-                  <item.icon className="w-7 h-7 text-[#0C2538] shrink-0" strokeWidth={1.6} />
-                  <div className="text-left leading-tight">
-                    <p className="text-[15px] sm:text-[16px] font-extrabold text-[#0C2538]">{item.value}</p>
-                    <p className="text-[12px] text-gray-600 mt-0.5">{item.label}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Live Animated Commission Ticker Strip */}
-        <div className="bg-[#0C2538] text-white py-2.5 overflow-hidden border-b border-slate-800">
-          <div className="collabo-marquee gap-4">
-            {[...TICKER_ITEMS, ...TICKER_ITEMS].map((item, idx) => (
-              <div
-                key={idx}
-                className="inline-flex items-center gap-2.5 px-4 py-1 rounded-full bg-white/10 border border-white/10 text-xs mx-2 shrink-0"
-              >
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${item.tier.includes('3%') ? 'bg-[#1B6B6B] text-white' : 'bg-[#F26B3A] text-white'
-                  }`}>
-                  {item.tier}
-                </span>
-                <span className="text-slate-200 font-medium">{item.cat}</span>
-                <span className="font-extrabold text-emerald-300">{item.reward}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Rewards Structure: 10% Direct + 3% Second-Level + Lifetime + Animated Flow + Estimator */}
-      <section id="rewards" className="bg-gradient-to-br from-[#F4FAFC] via-[#F8FBFD] to-[#ECF5F8] border-y border-slate-200/80 scroll-mt-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-16 space-y-8">
+      {/* 2. Metapic-Inspired Split Hero with Complete Influencer Reels & Product Reviews Phone */}
+      <section className="bg-white border-b border-slate-200/80 lg:min-h-[calc(100vh-68px)] flex items-center">
+        <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          {/* Left Column: Compact Editorial Lockup */}
           <motion.div
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.25 }}
-            variants={fadeUp}
-            className="text-center max-w-2xl mx-auto"
+            initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45 }}
+            className="lg:col-span-6 space-y-3.5 lg:pr-6"
           >
-            <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-[#1B6B6B] bg-[#EAF5F5] px-3 py-1 rounded-full mb-3">
-              Two-Tier Commission Engine
-            </span>
-            <h2 className="text-2xl sm:text-4xl font-extrabold text-[#0C2538] tracking-tight">
-              Built for Serious Recurring Earnings
-            </h2>
-            <p className="text-sm text-slate-600 mt-2.5">
-              Transparent commissions on every eligible sale — plus ongoing rewards as your referred community grows.
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F4FAFA] border border-[#1B6B6B]/15 text-[#1B6B6B] text-[11px] font-bold">
+              <Store className="w-3 h-3 text-[#F26B3A]" />
+              Collabo Affiliate &amp; Creator Programme
+            </div>
+
+            <h1 className="text-2xl sm:text-4xl lg:text-[40px] font-extrabold tracking-tight leading-[1.12] text-[#0C2538]">
+              Already an Affiliate Marketer?{' '}
+              <span className="text-[#1B6B6B]">Discover Collabo.</span>
+            </h1>
+
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-md">
+              Tap into <strong className="text-[#0C2538]">millions of products</strong> and a growing vendor network. Earn{' '}
+              <strong className="text-[#0C2538]">10% direct</strong> + <strong className="text-[#0C2538]">3% second-level</strong> rewards and lifetime earning potential — with real-time tracking and bank withdrawals.
             </p>
-          </motion.div>
 
-          {/* Animated SVG Flow Illustration */}
-          <motion.div
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.2 }}
-            variants={fadeUp}
-          >
-            <ReferralFlowDiagram />
-          </motion.div>
-
-          {/* 3 Reward Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[
-              {
-                icon: Percent,
-                iconBg: 'bg-[#FFF3EE] text-[#F26B3A]',
-                stat: '10%',
-                statColor: 'text-[#F26B3A]',
-                tag: 'Direct Referral',
-                title: 'Direct Referral Reward',
-                desc: 'Earn a flat 10% reward on every eligible order placed through your storewide or product-specific referral link.',
-              },
-              {
-                icon: Users,
-                iconBg: 'bg-[#EAF5F5] text-[#1B6B6B]',
-                stat: '3%',
-                statColor: 'text-[#1B6B6B]',
-                tag: 'Second-Level',
-                title: 'Second-Level Referral Reward',
-                desc: 'When your referred shoppers invite their friends and family, you earn an extra 3% reward on eligible second-level orders automatically.',
-              },
-              {
-                icon: TrendingUp,
-                iconBg: 'bg-indigo-50 text-indigo-600',
-                stat: 'Lifetime',
-                statColor: 'text-[#0C2538]',
-                tag: 'Repeat Orders',
-                title: 'Lifetime Earning Potential',
-                desc: 'Keep earning on eligible future purchases made by your referred network, in accordance with Collabo programme terms.',
-              },
-            ].map((card, i) => (
-              <motion.div
-                key={card.title}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ delay: i * 0.1, duration: 0.45 }}
-                whileHover={{ y: -5 }}
-                className="bg-white rounded-2xl p-6 sm:p-7 border border-slate-200/80 shadow-sm hover:shadow-lg transition-shadow"
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => navigate('/register')}
+                className="bg-[#0C2538] hover:bg-[#F26B3A] text-white text-xs sm:text-[13px] font-bold px-6 py-2.5 rounded-full shadow-sm transition-colors inline-flex items-center gap-2"
               >
-                <div className={`w-12 h-12 rounded-2xl ${card.iconBg} flex items-center justify-center mb-5`}>
-                  <card.icon className="w-6 h-6" />
-                </div>
-                <div className="flex items-baseline gap-2">
-                  <span className={`text-4xl font-extrabold ${card.statColor}`}>{card.stat}</span>
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">{card.tag}</span>
-                </div>
-                <h3 className="text-lg font-extrabold text-[#0C2538] mt-3">{card.title}</h3>
-                <p className="text-[13.5px] text-slate-600 mt-2 leading-relaxed">{card.desc}</p>
-              </motion.div>
-            ))}
-          </div>
-
-          {/* Interactive Earnings Estimator */}
-          <motion.div
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.2 }}
-            variants={fadeUp}
-            className="bg-white rounded-2xl border border-slate-200/90 p-6 sm:p-8 shadow-sm"
-          >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="lg:col-span-7 space-y-5">
-                <div>
-                  <h3 className="text-lg font-extrabold text-[#0C2538]">Interactive Earnings Estimator</h3>
-                  <p className="text-xs text-slate-500 mt-1">Slide to preview your 10% direct + 3% second-level monthly &amp; annual potential.</p>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-[#0C2538] mb-1.5">
-                    <span>Direct Referred Orders / month (10%)</span>
-                    <span className="text-[#F26B3A]">{directOrders} orders</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="5"
-                    max="300"
-                    step="5"
-                    value={directOrders}
-                    onChange={(e) => setDirectOrders(Number(e.target.value))}
-                    className="w-full accent-[#F26B3A] cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-[#0C2538] mb-1.5">
-                    <span>Second-Level Network Orders / month (3%)</span>
-                    <span className="text-[#1B6B6B]">{l2Orders} orders</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="300"
-                    step="5"
-                    value={l2Orders}
-                    onChange={(e) => setL2Orders(Number(e.target.value))}
-                    className="w-full accent-[#1B6B6B] cursor-pointer"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs font-bold text-[#0C2538] mb-1.5">
-                    <span>Average Order Value</span>
-                    <span className="text-[#0C2538]">₹{avgOrderValue.toLocaleString('en-IN')}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="300"
-                    max="5000"
-                    step="100"
-                    value={avgOrderValue}
-                    onChange={(e) => setAvgOrderValue(Number(e.target.value))}
-                    className="w-full accent-[#0C2538] cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              <div className="lg:col-span-5 bg-gradient-to-br from-[#0C2538] to-[#134E5E] text-white rounded-2xl p-6 space-y-4 shadow-lg">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-teal-200">Estimated Monthly Reward</p>
-                <motion.p
-                  key={estTotalMonthly}
-                  initial={{ scale: 0.96, opacity: 0.7 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  className="text-4xl font-extrabold"
-                >
-                  ₹{estTotalMonthly.toLocaleString('en-IN')}
-                </motion.p>
-                <div className="space-y-2 pt-2 border-t border-white/10 text-xs">
-                  <div className="flex justify-between text-slate-200">
-                    <span>Direct (10% × {directOrders} orders)</span>
-                    <span className="font-bold text-white">₹{estDirectMonthly.toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-200">
-                    <span>Second-Level (3% × {l2Orders} orders)</span>
-                    <span className="font-bold text-teal-200">₹{estL2Monthly.toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-200 pt-2 border-t border-white/10">
-                    <span>Projected Annual Potential</span>
-                    <span className="font-extrabold text-[#FFB08E]">₹{estAnnual.toLocaleString('en-IN')} / yr</span>
-                  </div>
-                </div>
-                <p className="text-[10px] text-slate-300/80">Illustrative estimate only. Actual earnings depend on eligible completed orders.</p>
-              </div>
+                Register &amp; Start Referring <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <a
+                href="#dashboard-demo"
+                onClick={scrollToSection('dashboard-demo')}
+                className="bg-white hover:bg-slate-50 border border-slate-300 !text-[#0C2538] text-xs sm:text-[13px] font-bold px-5 py-2.5 rounded-full transition-colors inline-flex items-center gap-2"
+              >
+                <Play className="w-3 h-3 fill-current text-[#1B6B6B]" /> Live Demo
+              </a>
             </div>
+
+            <div className="pt-2">
+              <a
+                href="#network"
+                onClick={scrollToSection('network')}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold !text-slate-500 hover:!text-[#0C2538] transition-colors"
+              >
+                Scroll to explore <span aria-hidden="true">»</span>
+              </a>
+            </div>
+          </motion.div>
+
+          {/* Right Column: Soft Pastel Container + Centered iPhone + Right-to-Left Card Conveyor */}
+          <motion.div
+            initial={prefersReduced ? false : { opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.08 }}
+            className="lg:col-span-6 relative px-1 sm:px-3"
+          >
+            <HeroPhoneConveyor prefersReduced={prefersReduced} />
           </motion.div>
         </div>
       </section>
 
-      {/* Genuine Interactive Dashboard Demonstration with Live Sale Simulator */}
-      <section id="dashboard-demo" className="bg-white border-b border-gray-200 scroll-mt-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-16">
+      {/* 3. Millions of Products & Growing Vendor Network */}
+      <section id="network" className="bg-white border-b border-slate-200/80 scroll-mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-14">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
             <div>
-              <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-[#F26B3A] bg-[#FFF3EE] px-3 py-1 rounded-full mb-3">
-                Genuine Interactive Demonstration
-              </span>
-              <h2 className="text-2xl sm:text-4xl font-extrabold text-[#0C2538] tracking-tight">
-                Real-Time Referral Dashboard Preview
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0C2538] tracking-tight">
+                Millions of Products &amp; a Growing Vendor Network
               </h2>
-              <p className="text-sm text-slate-600 mt-2 max-w-2xl">
-                Try clicking <strong className="text-[#0C2538]">Simulate New Sale</strong> or switch tabs below to experience real-time click tracking, Level-1 &amp; Level-2 payouts, and wallet settlements.
+              <p className="text-sm text-slate-600 mt-1.5">
+                Recommend trending products across verified Indian sellers — with new brands and categories added every week.
               </p>
             </div>
-            <motion.button
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.96 }}
+            <button
+              type="button"
+              onClick={() => navigate('/register')}
+              className="text-xs font-bold text-[#1B6B6B] hover:text-[#F26B3A] inline-flex items-center gap-1 self-start md:self-auto"
+            >
+              Browse &amp; Start Promoting <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {MARKETPLACE_CATEGORIES.map((cat) => (
+              <div
+                key={cat.name}
+                className="rounded-xl border border-slate-200/90 bg-white overflow-hidden hover:shadow-md transition-shadow"
+              >
+                <div className="h-32 bg-slate-100 overflow-hidden">
+                  <img src={cat.img} alt={cat.name} loading="lazy" className="w-full h-full object-cover" />
+                </div>
+                <div className="p-3.5">
+                  <p className="text-xs font-extrabold text-[#0C2538]">{cat.name}</p>
+                  <p className="text-[11px] font-bold text-[#1B6B6B] mt-0.5">{cat.note}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Commission Structure (10% Direct · 3% Second-Level · Lifetime Potential) + Calculator */}
+      <section id="rewards" className="bg-[#F8FAFC] border-b border-slate-200/80 scroll-mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+          <div className="text-center max-w-2xl mx-auto mb-10">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0C2538] tracking-tight">
+              Transparent Commission Rates &amp; Lifetime Potential
+            </h2>
+            <p className="text-sm text-slate-600 mt-2">
+              Earn across two referral tiers plus repeat customer purchases under Collabo programme terms.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-10">
+            {COMMISSION_TIERS.map((tier) => (
+              <div
+                key={tier.title}
+                className="rounded-xl bg-white border border-slate-200/90 p-6 shadow-sm flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <span className={`text-3xl font-black ${tier.accent}`}>{tier.rate}</span>
+                    <span className={`text-[11px] font-bold px-2.5 py-1 rounded-md ${tier.pillBg}`}>{tier.badge}</span>
+                  </div>
+                  <h3 className="text-base font-extrabold text-[#0C2538]">{tier.title}</h3>
+                  <p className="text-sm text-slate-600 mt-2 leading-relaxed">{tier.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Compact Flipkart-Style Interactive Earnings Estimator */}
+          <div className="rounded-xl bg-white border border-slate-200/90 p-6 sm:p-8 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7 space-y-4">
+              <h3 className="text-base font-extrabold text-[#0C2538]">Estimate Your Monthly Affiliate Earnings</h3>
+              <div>
+                <div className="flex justify-between text-xs font-bold text-[#0C2538] mb-1">
+                  <span>Direct Referred Orders / month (10%)</span>
+                  <span className="text-[#F26B3A]">{directOrders} orders</span>
+                </div>
+                <input
+                  type="range"
+                  min="5"
+                  max="300"
+                  step="5"
+                  value={directOrders}
+                  onChange={(e) => setDirectOrders(Number(e.target.value))}
+                  className="w-full accent-[#F26B3A] cursor-pointer"
+                />
+              </div>
+              <div>
+                <div className="flex justify-between text-xs font-bold text-[#0C2538] mb-1">
+                  <span>Second-Level Network Orders / month (3%)</span>
+                  <span className="text-[#1B6B6B]">{l2Orders} orders</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="300"
+                  step="5"
+                  value={l2Orders}
+                  onChange={(e) => setL2Orders(Number(e.target.value))}
+                  className="w-full accent-[#1B6B6B] cursor-pointer"
+                />
+              </div>
+              <div>
+                <div className="flex justify-between text-xs font-bold text-[#0C2538] mb-1">
+                  <span>Average Order Value</span>
+                  <span className="text-[#0C2538]">₹{avgOrderValue.toLocaleString('en-IN')}</span>
+                </div>
+                <input
+                  type="range"
+                  min="300"
+                  max="5000"
+                  step="100"
+                  value={avgOrderValue}
+                  onChange={(e) => setAvgOrderValue(Number(e.target.value))}
+                  className="w-full accent-[#0C2538] cursor-pointer"
+                />
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 bg-[#F4FAFA] rounded-xl p-6 text-center border border-[#1B6B6B]/15 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#1B6B6B]">Projected Monthly Earnings</p>
+              <p className="text-4xl font-black text-[#0C2538] tabular-nums">
+                ₹{animTotalMonthly.toLocaleString('en-IN')}
+              </p>
+              <p className="text-xs font-semibold text-slate-600 tabular-nums">
+                Annualized: ₹{animAnnual.toLocaleString('en-IN')} / year
+              </p>
+              <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-200/80 text-xs">
+                <div className="bg-white rounded-lg p-2.5 border border-slate-200/70">
+                  <p className="text-slate-500 font-semibold">Direct L1 (10%)</p>
+                  <p className="font-extrabold text-[#F26B3A] tabular-nums">₹{animDirectMonthly.toLocaleString('en-IN')}</p>
+                </div>
+                <div className="bg-white rounded-lg p-2.5 border border-slate-200/70">
+                  <p className="text-slate-500 font-semibold">Level-2 (3%)</p>
+                  <p className="font-extrabold text-[#1B6B6B] tabular-nums">₹{animL2Monthly.toLocaleString('en-IN')}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Real-Time Referral Dashboard + Wallet & Bank Withdrawal Explanation */}
+      <section id="wallet" className="bg-white border-b border-slate-200/80 scroll-mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/90 p-6 sm:p-7">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-lg bg-[#E6F3F3] text-[#1B6B6B] flex items-center justify-center">
+                  <BarChart3 className="w-5 h-5" />
+                </div>
+                <h2 className="text-xl font-extrabold text-[#0C2538]">Real-Time Referral Dashboard</h2>
+              </div>
+              <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                Get complete visibility into every click, order attribution, and Level-1 (10%) / Level-2 (3%) payout as soon as shoppers buy through your links.
+              </p>
+              <ul className="space-y-2 text-xs sm:text-[13px] text-slate-700">
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#1B6B6B] shrink-0 mt-0.5" />
+                  <span>Live click &amp; conversion logs with per-order Pending → Credited status</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#1B6B6B] shrink-0 mt-0.5" />
+                  <span>Track storewide and product-specific campaign performance side by side</span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/90 p-6 sm:p-7">
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-lg bg-[#FFE6DC] text-[#F26B3A] flex items-center justify-center">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <h2 className="text-xl font-extrabold text-[#0C2538]">Wallet &amp; Bank Withdrawal</h2>
+              </div>
+              <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                Once delivered orders clear the return window, rewards move automatically into your Collabo Wallet — ready for direct bank withdrawal.
+              </p>
+              <ul className="space-y-2 text-xs sm:text-[13px] text-slate-700">
+                <li className="flex items-start gap-2">
+                  <Building2 className="w-4 h-4 text-[#F26B3A] shrink-0 mt-0.5" />
+                  <span>Direct IMPS / NEFT transfer via Bank Account Number + IFSC (minimum ₹100)</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[#F26B3A] shrink-0 mt-0.5" />
+                  <span>Full payout reference history or instant Collabo checkout redemption</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Genuine Dashboard Demonstration */}
+      <section id="dashboard-demo" className="bg-[#F8FAFC] border-b border-slate-200/80 scroll-mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+            <div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0C2538] tracking-tight">
+                Genuine Dashboard Demonstration
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                Explore live metrics, generate demo links, or click <strong className="text-[#0C2538]">Simulate New Referral Sale</strong>.
+              </p>
+            </div>
+            <button
               type="button"
               onClick={handleSimulateSale}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1B6B6B] hover:bg-[#145555] text-white text-xs font-bold shadow-md transition-colors self-start md:self-auto"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#1B6B6B] hover:bg-[#145555] text-white text-xs font-bold shadow-sm transition-colors self-start md:self-auto"
             >
               <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
               Simulate New Referral Sale
-            </motion.button>
+            </button>
           </div>
 
-          {/* Browser-Framed Dashboard Demo */}
-          <div className="rounded-2xl border border-slate-200 shadow-2xl overflow-hidden bg-[#F8FAFC] relative">
-            {/* Live Simulated Toast Notification */}
+          <div className="rounded-xl bg-white border border-slate-200/90 shadow-md overflow-hidden relative">
             <AnimatePresence>
               {simToast && (
                 <motion.div
-                  initial={{ opacity: 0, y: -16, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  initial={{ opacity: 0, y: -12 }}
+                  animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -12 }}
-                  className="absolute top-16 right-5 z-30 bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2"
+                  className="absolute top-14 right-4 z-30 bg-emerald-600 text-white px-4 py-2 rounded-lg shadow-lg text-xs font-bold flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>{simToast}</span>
@@ -978,28 +1017,24 @@ const CreatorsPage = () => {
               )}
             </AnimatePresence>
 
-            {/* Window Top Bar */}
-            <div className="bg-[#0C2538] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-slate-50 border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-                <span className="ml-2 text-xs font-mono text-slate-300">collabo.co.in/affiliate-dashboard</span>
+                <MousePointerClick className="w-4 h-4 text-[#F26B3A]" />
+                <span className="text-xs font-mono font-bold text-[#0C2538]">collabo.co.in/affiliate-dashboard</span>
               </div>
-              <div className="flex items-center gap-1.5 bg-white/10 p-1 rounded-lg">
+              <div className="flex items-center gap-1 bg-white border border-slate-200 p-1 rounded-lg">
                 {[
-                  { id: 'overview', label: 'Overview & Activity' },
+                  { id: 'overview', label: 'Overview' },
                   { id: 'links', label: 'Referral Links' },
-                  { id: 'wallet', label: 'Wallet & Withdrawals' },
+                  { id: 'wallet', label: 'Wallet & Payouts' },
                 ].map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => setDemoTab(t.id)}
-                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${demoTab === t.id
-                        ? 'bg-[#F26B3A] text-white shadow-sm'
-                        : 'text-slate-200 hover:bg-white/10'
-                      }`}
+                    className={`px-3.5 py-1.5 rounded-md text-xs font-bold transition-colors ${
+                      demoTab === t.id ? 'bg-[#0C2538] text-white' : 'text-slate-600 hover:text-[#0C2538]'
+                    }`}
                   >
                     {t.label}
                   </button>
@@ -1007,193 +1042,84 @@ const CreatorsPage = () => {
               </div>
             </div>
 
-            {/* Animated Tab Body */}
-            <div className="p-5 sm:p-7">
-              <AnimatePresence mode="wait">
-                {demoTab === 'overview' && (
-                  <motion.div
-                    key="overview"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    transition={{ duration: 0.22 }}
-                    className="space-y-6"
-                  >
-                    {/* KPI Row */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                      {[
-                        { label: 'Total Clicks (30d)', val: demoStats.clicks.toLocaleString('en-IN'), sub: '+18% this week', accent: 'text-[#0C2538]' },
-                        { label: 'Level-1 Earnings (10%)', val: `₹${demoStats.l1Earned.toLocaleString('en-IN')}`, sub: 'Direct referrals', accent: 'text-[#F26B3A]' },
-                        { label: 'Level-2 Earnings (3%)', val: `₹${demoStats.l2Earned.toLocaleString('en-IN')}`, sub: 'Network referrals', accent: 'text-[#1B6B6B]' },
-                        { label: 'Available in Wallet', val: `₹${demoStats.wallet.toLocaleString('en-IN')}`, sub: 'Ready for bank transfer', accent: 'text-emerald-600' },
-                      ].map((k) => (
-                        <div key={k.label} className="bg-white rounded-xl p-4 border border-slate-200/80">
-                          <p className="text-[11px] font-semibold text-slate-500">{k.label}</p>
-                          <motion.p
-                            key={k.val}
-                            initial={{ scale: 1.06 }}
-                            animate={{ scale: 1 }}
-                            className={`text-2xl font-extrabold mt-1 ${k.accent}`}
-                          >
-                            {k.val}
-                          </motion.p>
-                          <p className="text-[11px] text-slate-400 mt-1">{k.sub}</p>
-                        </div>
-                      ))}
-                    </div>
+            <div className="p-5 sm:p-6">
+              {demoTab === 'overview' && (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    {[
+                      { label: 'Total Clicks (30d)', val: demoStats.clicks.toLocaleString('en-IN'), accent: 'text-[#0C2538]' },
+                      { label: 'Level-1 Earnings (10%)', val: `₹${demoStats.l1Earned.toLocaleString('en-IN')}`, accent: 'text-[#F26B3A]' },
+                      { label: 'Level-2 Earnings (3%)', val: `₹${demoStats.l2Earned.toLocaleString('en-IN')}`, accent: 'text-[#1B6B6B]' },
+                      { label: 'Available Wallet', val: `₹${demoStats.wallet.toLocaleString('en-IN')}`, accent: 'text-emerald-600' },
+                    ].map((k) => (
+                      <div key={k.label} className="bg-[#F8FAFC] rounded-lg p-4 border border-slate-200/70">
+                        <p className="text-[11px] font-semibold text-slate-500">{k.label}</p>
+                        <p className={`text-xl sm:text-2xl font-extrabold mt-1 ${k.accent}`}>{k.val}</p>
+                      </div>
+                    ))}
+                  </div>
 
-                    {/* 7-Day Animated Earnings Bar Chart + Conversions Split */}
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                      <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200/80 p-4 flex flex-col justify-between">
-                        <div className="flex items-center justify-between mb-3">
-                          <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0C2538]">7-Day Earnings</h4>
-                          <div className="flex items-center gap-2 text-[10px] font-bold">
-                            <span className="inline-flex items-center gap-1 text-[#F26B3A]"><span className="w-2 h-2 rounded-sm bg-[#F26B3A]" />L1</span>
-                            <span className="inline-flex items-center gap-1 text-[#1B6B6B]"><span className="w-2 h-2 rounded-sm bg-[#1B6B6B]" />L2</span>
-                          </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    <div className="lg:col-span-4 bg-[#F8FAFC] rounded-lg border border-slate-200/70 p-4 flex flex-col justify-between">
+                      <div className="flex items-center justify-between mb-3">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0C2538]">7-Day Earnings</h4>
+                        <div className="flex items-center gap-2 text-[10px] font-bold">
+                          <span className="text-[#F26B3A]">L1</span>
+                          <span className="text-[#1B6B6B]">L2</span>
                         </div>
-                        <div className="h-44 flex items-end justify-between gap-2 pt-4">
-                          {WEEKLY_BARS.map((bar, idx) => {
-                            const l1Pct = Math.round((bar.l1 / maxWeeklyVal) * 100);
-                            const l2Pct = Math.round((bar.l2 / maxWeeklyVal) * 100);
-                            return (
-                              <div key={bar.day} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group">
-                                <div className="w-full max-w-[26px] flex flex-col justify-end h-full gap-0.5">
-                                  <motion.div
-                                    initial={{ height: 0 }}
-                                    whileInView={{ height: `${l2Pct}%` }}
-                                    viewport={{ once: true }}
-                                    transition={{ delay: idx * 0.06, duration: 0.5 }}
-                                    title={`${bar.day} L2: ₹${bar.l2}`}
-                                    className="w-full rounded-t-md bg-[#1B6B6B] group-hover:opacity-90"
-                                  />
-                                  <motion.div
-                                    initial={{ height: 0 }}
-                                    whileInView={{ height: `${l1Pct}%` }}
-                                    viewport={{ once: true }}
-                                    transition={{ delay: idx * 0.06, duration: 0.5 }}
-                                    title={`${bar.day} L1: ₹${bar.l1}`}
-                                    className="w-full rounded-b-sm bg-[#F26B3A] group-hover:opacity-90"
-                                  />
-                                </div>
-                                <span className="text-[10px] font-bold text-slate-400">{bar.day}</span>
+                      </div>
+                      <div className="h-36 flex items-end justify-between gap-2 pt-2">
+                        {WEEKLY_BARS.map((bar) => {
+                          const l1Pct = Math.round((bar.l1 / maxWeeklyVal) * 100);
+                          const l2Pct = Math.round((bar.l2 / maxWeeklyVal) * 100);
+                          return (
+                            <div key={bar.day} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+                              <div className="w-full max-w-[22px] flex flex-col justify-end h-full gap-0.5">
+                                <div style={{ height: `${l2Pct}%` }} className="w-full rounded-t-sm bg-[#1B6B6B]" />
+                                <div style={{ height: `${l1Pct}%` }} className="w-full rounded-b-sm bg-[#F26B3A]" />
                               </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200/80 overflow-hidden">
-                        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                          <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0C2538]">Real-Time Referral Conversions</h4>
-                          <span className="text-[11px] font-semibold text-emerald-600 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Live Feed
-                          </span>
-                        </div>
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase">
-                              <tr>
-                                <th className="px-4 py-2.5">Order ID</th>
-                                <th className="px-4 py-2.5">Product</th>
-                                <th className="px-4 py-2.5">Tier</th>
-                                <th className="px-4 py-2.5">Reward</th>
-                                <th className="px-4 py-2.5">Status</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              <AnimatePresence initial={false}>
-                                {conversions.map((row) => (
-                                  <motion.tr
-                                    key={row.id}
-                                    initial={{ opacity: 0, backgroundColor: '#ECFDF5' }}
-                                    animate={{ opacity: 1, backgroundColor: '#FFFFFF' }}
-                                    transition={{ duration: 0.5 }}
-                                    className="hover:bg-slate-50/70"
-                                  >
-                                    <td className="px-4 py-3 font-mono font-semibold text-slate-700">{row.id}</td>
-                                    <td className="px-4 py-3 font-semibold text-[#0C2538]">{row.product}</td>
-                                    <td className="px-4 py-3">
-                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${row.level.startsWith('L1') ? 'bg-[#FFF3EE] text-[#F26B3A]' : 'bg-[#EAF5F5] text-[#1B6B6B]'
-                                        }`}>
-                                        {row.level}
-                                      </span>
-                                    </td>
-                                    <td className="px-4 py-3 font-extrabold text-emerald-600">+₹{row.reward.toFixed(2)}</td>
-                                    <td className="px-4 py-3">
-                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${row.status === 'Credited' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                                        }`}>
-                                        {row.status}
-                                      </span>
-                                    </td>
-                                  </motion.tr>
-                                ))}
-                              </AnimatePresence>
-                            </tbody>
-                          </table>
-                        </div>
+                              <span className="text-[10px] font-bold text-slate-400">{bar.day}</span>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
-                  </motion.div>
-                )}
 
-                {demoTab === 'links' && (
-                  <motion.div
-                    key="links"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    transition={{ duration: 0.22 }}
-                    className="space-y-4"
-                  >
-                    <div className="bg-white rounded-xl border border-slate-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-extrabold text-[#0C2538]">Your Personal Storewide Referral Link</p>
-                        <p className="text-xs font-mono text-[#1B6B6B] mt-1">https://collabo.co.in/?ref=COLLABO10</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy('https://collabo.co.in/?ref=COLLABO10')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C2538] hover:bg-[#1B6B6B] text-white text-xs font-bold transition-colors self-start sm:self-auto"
-                      >
-                        {copiedUrl === 'https://collabo.co.in/?ref=COLLABO10' ? (
-                          <><Check className="w-3.5 h-3.5" /> Copied</>
-                        ) : (
-                          <><Copy className="w-3.5 h-3.5" /> Copy Demo Link</>
-                        )}
-                      </button>
-                    </div>
-
-                    <div className="bg-white rounded-xl border border-slate-200/80 overflow-hidden">
+                    <div className="lg:col-span-8 bg-white rounded-lg border border-slate-200/80 overflow-hidden">
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase">
                             <tr>
-                              <th className="px-4 py-2.5">Campaign / Product</th>
-                              <th className="px-4 py-2.5">Clicks</th>
-                              <th className="px-4 py-2.5">Orders</th>
-                              <th className="px-4 py-2.5">Total Earned</th>
-                              <th className="px-4 py-2.5 text-right">Action</th>
+                              <th className="px-4 py-2.5">Order ID</th>
+                              <th className="px-4 py-2.5">Product</th>
+                              <th className="px-4 py-2.5">Tier</th>
+                              <th className="px-4 py-2.5">Reward</th>
+                              <th className="px-4 py-2.5">Status</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {DEMO_LINKS.map((item) => (
-                              <tr key={item.name}>
+                            {conversions.map((row) => (
+                              <tr key={row.id} className="hover:bg-slate-50/70">
+                                <td className="px-4 py-3 font-mono font-semibold text-slate-700">{row.id}</td>
+                                <td className="px-4 py-3 font-semibold text-[#0C2538]">{row.product}</td>
                                 <td className="px-4 py-3">
-                                  <p className="font-bold text-[#0C2538]">{item.name}</p>
-                                  <p className="text-[11px] font-mono text-slate-400">{item.url}</p>
-                                </td>
-                                <td className="px-4 py-3 font-semibold text-slate-700">{item.clicks}</td>
-                                <td className="px-4 py-3 font-semibold text-slate-700">{item.orders}</td>
-                                <td className="px-4 py-3 font-extrabold text-emerald-600">₹{item.earned.toLocaleString('en-IN')}</td>
-                                <td className="px-4 py-3 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopy(item.url)}
-                                    className="px-3 py-1 rounded-md border border-slate-200 hover:bg-slate-100 text-[11px] font-bold text-[#0C2538]"
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                      row.level.startsWith('L1') ? 'bg-[#FFE6DC] text-[#F26B3A]' : 'bg-[#E6F3F3] text-[#1B6B6B]'
+                                    }`}
                                   >
-                                    {copiedUrl === item.url ? 'Copied!' : 'Copy'}
-                                  </button>
+                                    {row.level}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 font-extrabold text-emerald-600">+₹{row.reward.toFixed(2)}</td>
+                                <td className="px-4 py-3">
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                      row.status === 'Credited' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                                    }`}
+                                  >
+                                    {row.status}
+                                  </span>
                                 </td>
                               </tr>
                             ))}
@@ -1201,238 +1127,172 @@ const CreatorsPage = () => {
                         </table>
                       </div>
                     </div>
-                  </motion.div>
-                )}
+                  </div>
+                </div>
+              )}
 
-                {demoTab === 'wallet' && (
-                  <motion.div
-                    key="wallet"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    transition={{ duration: 0.22 }}
-                    className="grid grid-cols-1 lg:grid-cols-12 gap-5"
-                  >
-                    <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200/80 p-5 space-y-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-500">Available Wallet Balance</span>
-                        <Wallet className="w-4 h-4 text-[#1B6B6B]" />
-                      </div>
-                      <p className="text-3xl font-extrabold text-[#0C2538]">₹{demoStats.wallet.toLocaleString('en-IN')}</p>
-                      <div className="text-xs space-y-1.5 pt-2 border-t border-slate-100">
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Pending Settlement</span>
-                          <span className="font-bold text-amber-600">₹2,140.00</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Verified Bank Account</span>
-                          <span className="font-bold text-[#0C2538]">HDFC •••• 4821</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">Minimum Withdrawal</span>
-                          <span className="font-bold text-[#0C2538]">₹100</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => navigate('/register')}
-                        className="w-full py-2.5 rounded-lg bg-[#F26B3A] hover:bg-[#E05A2B] text-white text-xs font-bold transition-colors"
-                      >
-                        Register to Activate Your Real Wallet
-                      </button>
+              {demoTab === 'links' && (
+                <div className="space-y-4">
+                  <div className="bg-[#F8FAFC] rounded-lg border border-slate-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-extrabold text-[#0C2538]">Your Storewide Referral Link</p>
+                      <p className="text-xs font-mono text-[#1B6B6B] mt-1">https://collabo.co.in/?ref=COLLABO10</p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy('https://collabo.co.in/?ref=COLLABO10')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0C2538] hover:bg-[#1B6B6B] text-white text-xs font-bold transition-colors self-start sm:self-auto"
+                    >
+                      {copiedUrl === 'https://collabo.co.in/?ref=COLLABO10' ? (
+                        <><Check className="w-3.5 h-3.5" /> Copied</>
+                      ) : (
+                        <><Copy className="w-3.5 h-3.5" /> Copy Demo Link</>
+                      )}
+                    </button>
+                  </div>
 
-                    <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200/80 overflow-hidden">
-                      <div className="px-4 py-3 border-b border-slate-100">
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0C2538]">Recent Bank Payout History (Demo)</h4>
-                      </div>
-                      <div className="divide-y divide-slate-100">
-                        {DEMO_PAYOUTS.map((p) => (
-                          <div key={p.id} className="px-4 py-3.5 flex items-center justify-between gap-3 text-xs">
-                            <div>
-                              <p className="font-bold text-[#0C2538]">{p.bank}</p>
-                              <p className="text-[11px] text-slate-400">{p.id} · {p.date}</p>
-                            </div>
-                            <div className="text-right">
-                              <p className="font-extrabold text-[#0C2538]">₹{p.amount.toLocaleString('en-IN')}</p>
-                              <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">
-                                {p.status}
-                              </span>
-                            </div>
-                          </div>
+                  <div className="overflow-x-auto border border-slate-200/80 rounded-lg">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase">
+                        <tr>
+                          <th className="px-4 py-2.5">Campaign / Product</th>
+                          <th className="px-4 py-2.5">Clicks</th>
+                          <th className="px-4 py-2.5">Orders</th>
+                          <th className="px-4 py-2.5">Earned</th>
+                          <th className="px-4 py-2.5 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {DEMO_LINKS.map((item) => (
+                          <tr key={item.name}>
+                            <td className="px-4 py-3 font-bold text-[#0C2538]">{item.name}</td>
+                            <td className="px-4 py-3 text-slate-700">{item.clicks}</td>
+                            <td className="px-4 py-3 text-slate-700">{item.orders}</td>
+                            <td className="px-4 py-3 font-extrabold text-emerald-600">₹{item.earned.toLocaleString('en-IN')}</td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(item.url)}
+                                className="px-3 py-1 rounded-md border border-slate-200 hover:bg-slate-100 text-[11px] font-bold text-[#0C2538]"
+                              >
+                                {copiedUrl === item.url ? 'Copied!' : 'Copy'}
+                              </button>
+                            </td>
+                          </tr>
                         ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {demoTab === 'wallet' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <div className="lg:col-span-5 bg-[#F8FAFC] rounded-lg border border-slate-200/80 p-5 space-y-3">
+                    <p className="text-xs font-bold text-slate-500">Available Wallet Balance</p>
+                    <p className="text-3xl font-extrabold text-[#0C2538]">₹{demoStats.wallet.toLocaleString('en-IN')}</p>
+                    <div className="text-xs space-y-1.5 pt-2 border-t border-slate-200/70">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Pending Settlement</span>
+                        <span className="font-bold text-amber-600">₹2,140.00</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Bank Account</span>
+                        <span className="font-bold text-[#0C2538]">HDFC •••• 4821</span>
                       </div>
                     </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                  </div>
+                  <div className="lg:col-span-7 border border-slate-200/80 rounded-lg divide-y divide-slate-100">
+                    {DEMO_PAYOUTS.map((p) => (
+                      <div key={p.id} className="px-4 py-3.5 flex items-center justify-between text-xs">
+                        <div>
+                          <p className="font-bold text-[#0C2538]">{p.bank}</p>
+                          <p className="text-[11px] text-slate-400">{p.id} · {p.date}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-extrabold text-[#0C2538]">₹{p.amount.toLocaleString('en-IN')}</p>
+                          <span className="text-[10px] font-bold text-emerald-700">{p.status}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
       </section>
 
-      {/* Wallet & Bank Withdrawal Explanation with Bespoke 3D Editorial Illustration */}
-      <section id="wallet" className="bg-[#F6FAFB] border-b border-slate-200/80 scroll-mt-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            {/* Left: Bespoke 3D Wallet-to-Bank Illustration */}
-            <motion.div
-              initial="hidden"
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.25 }}
-              variants={fadeUp}
-              className="lg:col-span-5 bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm flex flex-col items-center text-center"
-            >
-              <motion.img
-                src="/images/creators-wallet-payout.jpg"
-                alt="Collabo Wallet to Bank Transfer Illustration"
-                loading="lazy"
-                animate={{ y: [0, -8, 0] }}
-                transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
-                className="w-64 sm:w-72 h-64 sm:h-72 object-contain mix-blend-multiply select-none"
-              />
-              <div className="mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#EAF5F5] text-[#1B6B6B] text-xs font-bold">
-                <Building2 className="w-3.5 h-3.5" />
-                Direct IMPS / NEFT Bank Payouts (Min ₹100)
-              </div>
-            </motion.div>
-
-            {/* Right: Real-Time Dashboard & Wallet Breakdown */}
-            <div className="lg:col-span-7 space-y-5">
-              <motion.div
-                initial="hidden"
-                whileInView="visible"
-                viewport={{ once: true, amount: 0.2 }}
-                variants={fadeUp}
-                className="bg-white rounded-2xl p-6 sm:p-7 border border-slate-200/80 shadow-sm"
-              >
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#EAF5F5] text-[#1B6B6B] flex items-center justify-center">
-                    <BarChart3 className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-lg font-extrabold text-[#0C2538]">Real-Time Referral Dashboard</h3>
-                </div>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Track every click, conversion, and Level-1 (10%) / Level-2 (3%) reward live — with transparent per-order status from placement through delivery settlement.
-                </p>
-              </motion.div>
-
-              <motion.div
-                initial="hidden"
-                whileInView="visible"
-                viewport={{ once: true, amount: 0.2 }}
-                variants={fadeUp}
-                className="bg-white rounded-2xl p-6 sm:p-7 border border-slate-200/80 shadow-sm"
-              >
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#FFF3EE] text-[#F26B3A] flex items-center justify-center">
-                    <Wallet className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-lg font-extrabold text-[#0C2538]">Collabo Wallet &amp; Bank Withdrawals</h3>
-                </div>
-                <ul className="space-y-2.5 text-[13.5px] text-slate-700 mt-3">
-                  {[
-                    'Verified order rewards credit automatically to your Collabo Wallet after delivery & return window',
-                    'Withdraw anytime directly to your Indian bank account (Account Number + IFSC, min ₹100)',
-                    'Track every withdrawal request and bank reference transparently inside Payout History',
-                    'Prefer shopping? Redeem your available wallet balance instantly at Collabo checkout',
-                  ].map((pt) => (
-                    <li key={pt} className="flex items-start gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 text-[#F26B3A] shrink-0 mt-0.5" />
-                      <span>{pt}</span>
-                    </li>
-                  ))}
-                </ul>
-              </motion.div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* How to Register & Start Referring — 4 Illustrated Steps */}
-      <section id="how-it-works" className="bg-white border-b border-gray-200 scroll-mt-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-16">
-          <motion.div
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, amount: 0.2 }}
-            variants={fadeUp}
-            className="text-center max-w-2xl mx-auto mb-10"
-          >
-            <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-[#1B6B6B] bg-[#EAF5F5] px-3 py-1 rounded-full mb-3">
-              Simple 4-Step Onboarding
-            </span>
-            <h2 className="text-2xl sm:text-4xl font-extrabold text-[#0C2538] tracking-tight">
+      {/* 7. How It Works — Amazon / Flipkart Connected 4-Step Flow */}
+      <section id="how-it-works" className="bg-white border-b border-slate-200/80 scroll-mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+          <div className="text-center max-w-xl mx-auto mb-10">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0C2538] tracking-tight">
               How to Register &amp; Start Referring
             </h2>
-            <p className="text-sm text-slate-600 mt-2">Go from sign-up to sharing your first referral link in under 2 minutes.</p>
-          </motion.div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {HOW_IT_WORKS_STEPS.map((s, idx) => (
-              <motion.div
-                key={s.step}
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ delay: idx * 0.1, duration: 0.45 }}
-                whileHover={{ y: -8 }}
-                className="relative bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm hover:shadow-xl transition-all flex flex-col group"
-              >
-                <div className="relative mb-4">
-                  <span className="absolute top-3 left-3 z-10 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/95 text-[#0C2538] shadow-sm border border-slate-200/80">
-                    Step {s.step}
-                  </span>
-                  <StepSvgIllustration type={s.type} />
-                </div>
-                <h3 className="text-base font-extrabold text-[#0C2538] group-hover:text-[#1B6B6B] transition-colors">{s.title}</h3>
-                <p className="text-[13px] text-slate-600 mt-2 leading-relaxed">{s.desc}</p>
-              </motion.div>
-            ))}
+            <p className="text-sm text-slate-600 mt-2">
+              Your path to earning 10% direct + 3% second-level rewards in four simple steps.
+            </p>
           </div>
 
-          <div className="mt-10 text-center">
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.98 }}
-              type="button"
-              onClick={() => navigate('/register')}
-              className="bg-[#F26B3A] hover:bg-[#E05A2B] text-white text-sm font-bold px-8 py-3.5 rounded-full shadow-md transition-colors inline-flex items-center gap-2"
-            >
-              Create Your Affiliate Account <ArrowRight className="w-4 h-4" />
-            </motion.button>
+          <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {/* Subtle connecting rail on desktop */}
+            <div aria-hidden="true" className="hidden lg:block absolute top-11 left-[12%] right-[12%] h-[2px] bg-slate-200 z-0" />
+            {HOW_IT_WORKS_STEPS.map((s) => {
+              const Icon = s.icon;
+              return (
+                <div
+                  key={s.step}
+                  className="relative z-10 rounded-xl bg-white border border-slate-200/90 p-6 shadow-sm flex flex-col"
+                >
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="w-10 h-10 rounded-lg bg-[#E6F3F3] text-[#1B6B6B] flex items-center justify-center font-bold">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <span className="w-7 h-7 rounded-full bg-[#0C2538] text-white text-xs font-extrabold flex items-center justify-center">
+                      {s.step}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-extrabold text-[#0C2538]">{s.title}</h3>
+                  <p className="text-[13px] text-slate-600 mt-2 leading-relaxed">{s.desc}</p>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
 
-      {/* Frequently Asked Questions & Programme Terms */}
-      <section id="faq" className="bg-white border-b border-gray-200 scroll-mt-16">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16">
-          <div className="text-center max-w-2xl mx-auto mb-10">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#1B2741]">
+      {/* 8. Frequently Asked Questions & Programme Terms */}
+      <section id="faq" className="bg-[#F8FAFC] scroll-mt-16">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+          <div className="text-center mb-8">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0C2538]">
               Frequently Asked Questions &amp; Programme Terms
             </h2>
-            <p className="text-sm text-slate-500 mt-2">Everything you need to know before you start referring.</p>
+            <p className="text-sm text-slate-500 mt-2">Everything you need to know before joining.</p>
           </div>
 
-          <div className="max-w-3xl mx-auto space-y-2.5">
+          <div className="space-y-2.5">
             {FAQS.map((f, i) => {
               const isOpen = openFaq === i;
               return (
                 <div
                   key={f.q}
-                  className={`rounded-xl border transition-colors overflow-hidden ${isOpen ? 'bg-orange-50/40 border-orange-200' : 'bg-[#F8FAFC] border-gray-200 hover:border-gray-300'
-                    }`}
+                  className={`rounded-xl border transition-colors overflow-hidden ${
+                    isOpen ? 'bg-white border-[#F26B3A]/45 shadow-sm' : 'bg-white border-slate-200'
+                  }`}
                 >
                   <button
                     type="button"
                     onClick={() => setOpenFaq(isOpen ? null : i)}
                     className="w-full text-left px-5 py-4 flex items-center justify-between gap-4"
                   >
-                    <span className="text-[13.5px] font-semibold text-[#1B2741]">{f.q}</span>
-                    <motion.span animate={{ rotate: isOpen ? 180 : 0 }} transition={{ duration: 0.2 }}>
-                      <ChevronDown className={`w-4 h-4 shrink-0 ${isOpen ? 'text-orange-500' : 'text-gray-400'}`} />
-                    </motion.span>
+                    <span className="text-[13.5px] font-semibold text-[#0C2538]">{f.q}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 transition-transform ${
+                        isOpen ? 'rotate-180 text-[#F26B3A]' : 'text-slate-400'
+                      }`}
+                    />
                   </button>
                   <AnimatePresence initial={false}>
                     {isOpen && (
@@ -1440,11 +1300,11 @@ const CreatorsPage = () => {
                         initial={{ height: 0, opacity: 0 }}
                         animate={{ height: 'auto', opacity: 1 }}
                         exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.22 }}
+                        transition={{ duration: 0.2 }}
                         className="overflow-hidden"
                       >
                         <div className="px-5 pb-4">
-                          <p className="text-[13px] text-gray-600 leading-relaxed">{f.a}</p>
+                          <p className="text-[13px] text-slate-600 leading-relaxed">{f.a}</p>
                         </div>
                       </motion.div>
                     )}
@@ -1454,23 +1314,22 @@ const CreatorsPage = () => {
             })}
           </div>
 
-          {/* Programme Terms Summary Box */}
-          <div className="max-w-3xl mx-auto mt-10 bg-[#F4F7FA] border border-slate-200/90 rounded-2xl p-6 sm:p-7">
-            <div className="flex items-center gap-2.5 mb-4">
-              <FileText className="w-5 h-5 text-[#1B6B6B]" />
-              <h3 className="text-base font-extrabold text-[#0C2538]">Affiliate Programme Terms Summary</h3>
+          <div className="mt-8 bg-white border border-slate-200/90 rounded-xl p-6">
+            <div className="flex items-center gap-2 mb-3">
+              <FileText className="w-4 h-4 text-[#1B6B6B]" />
+              <h3 className="text-sm font-extrabold text-[#0C2538]">Affiliate Programme Terms Summary</h3>
             </div>
-            <ul className="space-y-2 text-[12.5px] text-slate-600 leading-relaxed">
+            <ul className="space-y-1.5 text-xs text-slate-600 leading-relaxed">
               {PROGRAMME_TERMS.map((term, idx) => (
-                <li key={idx} className="flex items-start gap-2.5">
+                <li key={idx} className="flex items-start gap-2">
                   <span className="text-[#1B6B6B] font-bold">•</span>
                   <span>{term}</span>
                 </li>
               ))}
             </ul>
-            <div className="mt-4 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="mt-4 pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">Full platform terms apply to all affiliate participants.</span>
-              <Link to="/terms" className="font-bold text-[#1B6B6B] hover:text-[#F26B3A] inline-flex items-center gap-1">
+              <Link to="/terms" className="font-bold !text-[#1B6B6B] hover:!text-[#F26B3A] inline-flex items-center gap-1">
                 Read Full Terms &amp; Conditions <ExternalLink className="w-3.5 h-3.5" />
               </Link>
             </div>
@@ -1478,30 +1337,26 @@ const CreatorsPage = () => {
         </div>
       </section>
 
-      {/* Bottom Registration & Enquiry CTA Banner */}
-      <section className="bg-[#1B2741] relative overflow-hidden">
-        <div aria-hidden="true" className="absolute -left-24 -top-24 w-72 h-72 rounded-full bg-[#1B6B6B]/25 blur-3xl pointer-events-none" />
-        <div aria-hidden="true" className="absolute -right-24 -bottom-24 w-72 h-72 rounded-full bg-[#F26B3A]/20 blur-3xl pointer-events-none" />
-        <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-16 text-center">
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-white mb-2">
-            Ready to Earn 10% Direct + 3% Second-Level Rewards?
+      {/* 9. Amazon / Flipkart Bookend Final CTA Banner */}
+      <section className="bg-[#0C2538] text-white">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-14 text-center">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-3">
+            Ready to Monetize Your Audience with Collabo?
           </h2>
-          <p className="text-xs sm:text-sm text-slate-300 mb-7 max-w-xl mx-auto">
-            Join Collabo free today to access millions of products, real-time tracking, and direct bank withdrawals — or contact our team for affiliate partnership enquiries.
+          <p className="text-sm text-slate-300 max-w-xl mx-auto mb-7 leading-relaxed">
+            Register free today to promote millions of products and withdraw directly to your bank account — or reach out for affiliate enquiries.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3.5">
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.98 }}
+            <button
               type="button"
               onClick={() => navigate('/register')}
-              className="inline-flex items-center gap-2 bg-[#F26B3A] hover:bg-[#E05A2B] text-white text-sm font-bold px-8 py-3.5 rounded-full shadow-lg transition-colors"
+              className="inline-flex items-center gap-2 bg-[#F26B3A] hover:bg-[#E05A2B] text-white text-sm font-bold px-7 py-3 rounded-lg shadow-md transition-colors"
             >
               Register &amp; Start Referring <ArrowRight className="w-4 h-4" />
-            </motion.button>
+            </button>
             <a
               href="mailto:info@collabo.co.in?subject=Collabo%20Affiliate%20Programme%20Enquiry"
-              className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 text-sm font-bold px-7 py-3.5 rounded-full transition-colors"
+              className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 !text-white border border-white/25 text-sm font-bold px-6 py-3 rounded-lg transition-colors"
             >
               <Mail className="w-4 h-4" /> Affiliate Enquiry (info@collabo.co.in)
             </a>
@@ -1509,17 +1364,17 @@ const CreatorsPage = () => {
         </div>
       </section>
 
-      {/* Clean Footer */}
+      {/* Clean E-Commerce Footer */}
       <footer className="bg-white border-t border-gray-200">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-3">
           <span className="text-[11px] text-gray-500">
             Collabo Inc. All rights reserved. | info@collabo.co.in
           </span>
-          <div className="flex items-center gap-5 text-[11px] text-gray-500">
-            <Link to="/" className="hover:text-gray-800">Marketplace</Link>
-            <Link to="/sell" className="hover:text-gray-800">Sell on Collabo</Link>
-            <Link to="/privacy" className="hover:text-gray-800">Privacy Policy</Link>
-            <Link to="/terms" className="hover:text-gray-800">Terms &amp; Conditions</Link>
+          <div className="flex items-center gap-5 text-[11px]">
+            <Link to="/" className="!text-gray-500 hover:!text-gray-800">Marketplace</Link>
+            <Link to="/sell" className="!text-gray-500 hover:!text-gray-800">Sell on Collabo</Link>
+            <Link to="/privacy" className="!text-gray-500 hover:!text-gray-800">Privacy Policy</Link>
+            <Link to="/terms" className="!text-gray-500 hover:!text-gray-800">Terms &amp; Conditions</Link>
           </div>
         </div>
       </footer>
