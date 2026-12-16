@@ -3,12 +3,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Edit, Trash2, X, Save, Box } from 'lucide-react';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
+import VendorDetail from './VendorDetail';
 
 const VendorManagement = () => {
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingVendor, setEditingVendor] = useState(null);
+  const [viewingId, setViewingId] = useState(null);
   
   const [formData, setFormData] = useState({
     name: '',
@@ -103,8 +105,14 @@ const VendorManagement = () => {
     );
   }
 
+  // Looked up by id so an edit shows up in the open detail view straight away.
+  const viewing = vendors.find(v => v.id === viewingId);
+
   return (
     <div className="space-y-6">
+      {viewing ? (
+        <VendorDetail vendor={viewing} onBack={() => setViewingId(null)} onEdit={openModal} />
+      ) : (<>
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">Vendor Management</h2>
@@ -125,13 +133,18 @@ const VendorManagement = () => {
             key={vendor.id}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6 shadow-sm relative group"
+            role="button"
+            tabIndex={0}
+            aria-label={`View ${vendor.name}`}
+            onClick={() => setViewingId(vendor.id)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setViewingId(vendor.id); }}
+            className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6 shadow-sm relative group cursor-pointer hover:border-emerald-400 hover:shadow-md transition-all"
           >
             <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-              <button onClick={() => openModal(vendor)} className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-700 rounded-md">
+              <button onClick={(e) => { e.stopPropagation(); openModal(vendor); }} className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-700 rounded-md">
                 <Edit className="w-4 h-4" />
               </button>
-              <button onClick={() => handleDelete(vendor.id)} className="p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-slate-700 rounded-md">
+              <button onClick={(e) => { e.stopPropagation(); handleDelete(vendor.id); }} className="p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-slate-700 rounded-md">
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
@@ -171,6 +184,8 @@ const VendorManagement = () => {
           </div>
         )}
       </div>
+
+      </>)}
 
       {/* Add/Edit Modal */}
       <AnimatePresence>

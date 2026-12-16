@@ -48,6 +48,12 @@ class SoldByCollabo(TestCase):
         self.assertNotIn('SupplierCo', json.dumps(public.get('/api/ecommerce/vendors/').data, default=str))
         self.assertNotIn('SupplierCo', json.dumps(public.get('/api/ecommerce/brands/').data, default=str))
 
+    def test_vendor_filter_is_for_admins_only(self):
+        Product.objects.create(seller=self.seller, name='Other', category='Home', price=Decimal('5'), stock=1, status='approved')
+        ids = lambda c: {p['id'] for p in c.get('/api/ecommerce/products/', {'vendor': self.vendor.pk}).data['results']}
+        self.assertEqual(ids(self.client_for(self.admin)), {self.product.pk})
+        self.assertEqual(len(ids(self.client_for())), 2)   # ignored for buyers
+
     def test_product_override_beats_vendor(self):
         Product.objects.filter(pk=self.product.pk).update(sell_as_collabo=False)
         self.assertEqual(self.client_for().get(self.url).data['seller_store_name'], 'Supply Store')

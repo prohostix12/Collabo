@@ -308,6 +308,11 @@ class ProductViewSet(viewsets.ModelViewSet):
             # its stock or order history (unlike deleting it).
             queryset = queryset.filter(status='approved', is_active=True)
 
+        # Admin only: for anyone else this would reveal which products a vendor supplies.
+        vendor_id = self.request.query_params.get('vendor', '')
+        if is_admin and vendor_id.isdigit():
+            queryset = queryset.filter(vendor_id=vendor_id)
+
         # A seller's public store must not list what is sold as CollaboKart,
         # or the store name would give the source away.
         if seller_id and not (is_admin or is_own_listings):
