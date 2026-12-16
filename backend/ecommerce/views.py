@@ -33,6 +33,7 @@ from accounts.rbac import (
 from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog
 from django.http import FileResponse
 from .branding import collabo_q, is_catalog_admin
+from .shipping import cart_delivery_charge
 from .serializers import (
     ProductSerializer, CartSerializer, CartItemSerializer,
     AddressSerializer, OrderSerializer, OrderItemSerializer,
@@ -1175,7 +1176,8 @@ def create_order_for_user(user, data):
     discount += referral_discount
 
     # Delivery Charge — use admin-configured values
-    delivery_charge = 0 if subtotal > store.free_shipping_threshold else store.shipping_charge
+    delivery_charge = cart_delivery_charge(
+        [i.product for i in cart_items.select_related('product__vendor')], subtotal, store)
     final_amount = subtotal - discount + delivery_charge
 
     # Points Redemption

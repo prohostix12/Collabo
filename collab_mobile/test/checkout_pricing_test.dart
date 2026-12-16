@@ -26,6 +26,22 @@ StoreSettings _settings({num shipping = 49, num threshold = 500, List<Map<String
 /// backend/ecommerce/views.py by hand.
 void main() {
   group('CheckoutPricing mirrors create_order_for_user', () {
+    test('a cart pays only the highest vendor delivery charge', () {
+      CartItem item(int id, num fee) => CartItem.fromJson({
+            'id': id,
+            'quantity': 1,
+            'product_details': {
+              'id': id,
+              'name': 'Item $id',
+              'price': '100.00',
+              'stock': 10,
+              'vendor_details': {'id': id, 'name': 'V$id', 'delivery_charge': '$fee'},
+            },
+          });
+      final s = CheckoutPricing.compute(items: [item(1, 49), item(2, 79)], settings: _settings());
+      expect(s.deliveryCharge, 79);
+    });
+
     test('free delivery above threshold, truncated coupon, points then wallet', () {
       final settings = _settings(coupons: [
         {'code': 'COLLABO10', 'discount_percent': 10, 'description': ''},

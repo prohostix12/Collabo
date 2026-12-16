@@ -14,6 +14,7 @@ import {
   Baby, Flower2, Gift, Gem, Hammer, Wallet, ExternalLink, Upload, ChevronDown, ChevronUp, Monitor
 } from 'lucide-react';
 import api from '../../services/api';
+import { itemDeliveryFee, cartDeliveryCharge } from '../../utils/delivery';
 import HelpCenter from '../Support/HelpCenter';
 import { useAuth } from '../../contexts/AuthContext';
 import { toast } from 'react-hot-toast';
@@ -2448,12 +2449,10 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   }, 0);
 
   const cartDiscount = (couponApplied ? Math.round(cartSubtotal * couponDiscount) : 0) + referralDiscountAmount;
-  const freeShippingThreshold = storeSettings.free_shipping_threshold ?? 500;
-  const cartProductShipping = cartSubtotal === 0 || cartSubtotal >= freeShippingThreshold ? 0 : cart.filter(item => selectedCartItems.includes(item.id)).reduce((sum, item) => {
-    const charge = Number(item.product?.product_shipping_charge || 0);
-    return sum + (charge > 0 ? charge : (storeSettings.shipping_charge ?? 49));
-  }, 0);
-  const cartDelivery = cartProductShipping;
+  const cartDelivery = cartDeliveryCharge(
+    cart.filter(item => selectedCartItems.includes(item.id)).map(item => item.product),
+    cartSubtotal, storeSettings
+  );
   const cartTotal = cartSubtotal - cartDiscount + cartDelivery;
 
   // Seller stats calculations
@@ -4820,8 +4819,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         <Package className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                         <div>
                           <span className="font-bold dark:text-white">{selectedProduct.delivery}</span>
-                          {Number(selectedProduct.product_shipping_charge) > 0 ? (
-                            <p className="text-[10px] text-slate-500 mt-0.5">Shipping: <span className="font-bold text-slate-700 dark:text-slate-300">₹{selectedProduct.product_shipping_charge}</span> · <span className="text-emerald-600 font-bold">Free above ₹{storeSettings.free_shipping_threshold ?? 500}</span></p>
+                          {itemDeliveryFee(selectedProduct, storeSettings) > 0 ? (
+                            <p className="text-[10px] text-slate-500 mt-0.5">Shipping: <span className="font-bold text-slate-700 dark:text-slate-300">₹{itemDeliveryFee(selectedProduct, storeSettings)}</span> · <span className="text-emerald-600 font-bold">Free above ₹{storeSettings.free_shipping_threshold ?? 500}</span></p>
                           ) : (
                             <p className="text-[10px] text-emerald-600 font-bold mt-0.5">Free Shipping</p>
                           )}
@@ -10047,7 +10046,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       </div>
                     </div>
                     <div className="bg-slate-50 dark:bg-slate-800 rounded-xl py-2 px-3 text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                      Orders above ₹{editSettings.free_shipping_threshold ?? 1500} get free shipping; others are charged ₹{editSettings.shipping_charge ?? 99}.
+                      Orders above ₹{editSettings.free_shipping_threshold ?? 1500} get free shipping. Below that, a cart pays the highest vendor delivery charge in it; products without a vendor use their own charge, or ₹{editSettings.shipping_charge ?? 99}.
                     </div>
                   </div>
 

@@ -53,7 +53,14 @@ class CheckoutPricing {
     var mrp = 0;
     var subtotal = 0;
     var count = 0;
+    // Mirrors backend/ecommerce/shipping.py: the cart pays only the highest fee.
+    var highestFee = 0;
     for (final item in items) {
+      final product = item.product;
+      final fee = product.vendor != null
+          ? _paise(product.vendor!.deliveryCharge)
+          : _paise(product.shippingCharge > 0 ? product.shippingCharge : settings.shippingCharge);
+      if (fee > highestFee) highestFee = fee;
       mrp += _paise(item.product.price) * item.quantity;
       subtotal += _paise(item.product.sellingPrice) * item.quantity;
       count += item.quantity;
@@ -67,7 +74,7 @@ class CheckoutPricing {
     }
 
     final threshold = _paise(settings.freeShippingThreshold);
-    final delivery = subtotal > threshold ? 0 : _paise(settings.shippingCharge);
+    final delivery = subtotal > threshold ? 0 : highestFee;
 
     var finalAmount = subtotal - couponDiscount + delivery;
 
