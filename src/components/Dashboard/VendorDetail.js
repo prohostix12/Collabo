@@ -24,7 +24,7 @@ const Stat = ({ label, value }) => (
   </div>
 );
 
-export default function VendorDetail({ vendor, onBack, onEdit }) {
+export default function VendorDetail({ vendor, onBack, onEdit, onOpenPolicy }) {
   const [products, setProducts] = useState(null);
   const [query, setQuery] = useState('');
 
@@ -78,6 +78,11 @@ export default function VendorDetail({ vendor, onBack, onEdit }) {
           <div key={label} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">{label}</p>
             <p className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-line">{value}</p>
+            {label === 'Return policy' && vendor.return_policy_pdf_name && (
+              <button type="button" onClick={() => onOpenPolicy(vendor.id)} className="mt-2 text-xs font-semibold text-emerald-600 hover:underline">
+                View PDF: {vendor.return_policy_pdf_name}
+              </button>
+            )}
           </div>
         ))}
       </div>

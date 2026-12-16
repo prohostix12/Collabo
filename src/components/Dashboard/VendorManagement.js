@@ -1,9 +1,26 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Edit, Trash2, X, Save, Box } from 'lucide-react';
+import { Plus, Edit, Trash2, X, Save, Box, FileText, Upload } from 'lucide-react';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import VendorDetail from './VendorDetail';
+
+const labelCls = 'block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1';
+// Admin-only download: fetched with the login token, then opened in a new tab.
+export const openReturnPolicy = async (vendorId) => {
+  const tab = window.open('', '_blank');
+  try {
+    const res = await api.get(`/ecommerce/vendors/${vendorId}/return-policy/`, { responseType: 'blob' });
+    const url = URL.createObjectURL(res.data);
+    if (tab) tab.location = url; else window.location.assign(url);
+  } catch {
+    if (tab) tab.close();
+    toast.error('Could not open the PDF');
+  }
+};
+
+const inputCls = 'w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 text-slate-900 dark:text-white';
 
 const VendorManagement = () => {
   const [vendors, setVendors] = useState([]);
@@ -11,6 +28,9 @@ const VendorManagement = () => {
   const [showModal, setShowModal] = useState(false);
   const [editingVendor, setEditingVendor] = useState(null);
   const [viewingId, setViewingId] = useState(null);
+  const [pdfFile, setPdfFile] = useState(null);
+  const [removePdf, setRemovePdf] = useState(false);
+  const [saving, setSaving] = useState(false);
   
   const [formData, setFormData] = useState({
     name: '',
@@ -23,6 +43,14 @@ const VendorManagement = () => {
   useEffect(() => {
     fetchVendors();
   }, []);
+
+  // Escape closes the form.
+  useEffect(() => {
+    if (!showModal) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') closeModal(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showModal]);
 
   const fetchVendors = async () => {
     try {
@@ -56,6 +84,8 @@ const VendorManagement = () => {
         sell_as_collabo: false
       });
     }
+    setPdfFile(null);
+    setRemovePdf(false);
     setShowModal(true);
   };
 
@@ -71,18 +101,30 @@ const VendorManagement = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setSaving(true);
     try {
+      let body = formData;
+      let config;
+      if (pdfFile || removePdf) {
+        body = new FormData();
+        Object.entries(formData).forEach(([k, v]) => body.append(k, v));
+        if (pdfFile) body.append('return_policy_pdf', pdfFile);
+        else body.append('remove_return_policy_pdf', 'true');
+        config = { headers: { 'Content-Type': 'multipart/form-data' } };
+      }
       if (editingVendor) {
-        await api.put(`/ecommerce/vendors/${editingVendor.id}/`, formData);
+        await api.patch(`/ecommerce/vendors/${editingVendor.id}/`, body, config);
         toast.success('Vendor updated successfully');
       } else {
-        await api.post('/ecommerce/vendors/', formData);
+        await api.post('/ecommerce/vendors/', body, config);
         toast.success('Vendor added successfully');
       }
       closeModal();
       fetchVendors();
     } catch (err) {
-      toast.error(editingVendor ? 'Failed to update vendor' : 'Failed to add vendor');
+      toast.error(err.response?.data?.return_policy_pdf?.[0] || (editingVendor ? 'Failed to update vendor' : 'Failed to add vendor'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -111,7 +153,7 @@ const VendorManagement = () => {
   return (
     <div className="space-y-6">
       {viewing ? (
-        <VendorDetail vendor={viewing} onBack={() => setViewingId(null)} onEdit={openModal} />
+        <VendorDetail vendor={viewing} onBack={() => setViewingId(null)} onEdit={openModal} onOpenPolicy={openReturnPolicy} />
       ) : (<>
       <div className="flex justify-between items-center">
         <div>
@@ -187,128 +229,121 @@ const VendorManagement = () => {
 
       </>)}
 
-      {/* Add/Edit Modal */}
-      <AnimatePresence>
-        {showModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
-              onClick={closeModal}
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-xl w-full max-w-md relative z-10 border border-slate-200 dark:border-slate-700"
-            >
-              <button
+      {/* Add/Edit Modal — portalled to <body> so it covers the top bar too */}
+      {createPortal(
+        <AnimatePresence>
+          {showModal && (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="absolute inset-0 bg-slate-900/50"
                 onClick={closeModal}
-                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+              />
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 12 }}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="vendor-form-title"
+                className="relative z-10 w-full max-w-lg max-h-[90vh] flex flex-col bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700"
               >
-                <X className="w-5 h-5" />
-              </button>
-
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">
-                {editingVendor ? 'Edit Vendor' : 'Add New Vendor'}
-              </h3>
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Vendor Name
-                  </label>
-                  <input
-                    type="text"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleInputChange}
-                    className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none text-slate-900 dark:text-white"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Default Delivery Time
-                  </label>
-                  <input
-                    type="text"
-                    name="delivery_time"
-                    value={formData.delivery_time}
-                    onChange={handleInputChange}
-                    placeholder="e.g., Free delivery by Tomorrow"
-                    className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none text-slate-900 dark:text-white"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Default Delivery Charge (₹)
-                  </label>
-                  <input
-                    type="number"
-                    name="delivery_charge"
-                    value={formData.delivery_charge}
-                    onChange={handleInputChange}
-                    min="0"
-                    step="0.01"
-                    className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none text-slate-900 dark:text-white"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Return Policy
-                  </label>
-                  <textarea
-                    name="return_policy"
-                    value={formData.return_policy}
-                    onChange={handleInputChange}
-                    rows="3"
-                    className="w-full px-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none text-slate-900 dark:text-white resize-none"
-                    placeholder="Enter return policy details..."
-                  />
-                </div>
-
-                <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.sell_as_collabo}
-                    onChange={(e) => setFormData(prev => ({ ...prev, sell_as_collabo: e.target.checked }))}
-                    className="mt-0.5 w-4 h-4 accent-orange-500"
-                  />
-                  <span>
-                    <span className="block text-sm font-medium text-slate-900 dark:text-white">Sell as CollaboKart</span>
-                    <span className="block text-xs text-slate-500">Buyers see "Sold by CollaboKart". This vendor's name stays visible to admins only.</span>
-                  </span>
-                </label>
-
-                <div className="pt-4 flex gap-3">
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="flex-1 px-4 py-2 text-slate-700 dark:text-slate-300 font-medium bg-slate-100 dark:bg-slate-700 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 text-white font-medium rounded-xl hover:bg-emerald-700 transition-colors shadow-sm"
-                  >
-                    <Save className="w-4 h-4" />
-                    {editingVendor ? 'Save Changes' : 'Add Vendor'}
+                <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-700">
+                  <h3 id="vendor-form-title" className="text-base font-semibold text-slate-900 dark:text-white">
+                    {editingVendor ? 'Edit vendor' : 'Add vendor'}
+                  </h3>
+                  <button type="button" onClick={closeModal} aria-label="Close" className="p-1.5 -mr-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-700">
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+
+                <form onSubmit={handleSubmit} className="flex flex-col min-h-0">
+                  <div className="px-5 py-4 space-y-4 overflow-y-auto">
+                    <div>
+                      <label htmlFor="vendor-name" className={labelCls}>Vendor name</label>
+                      <input id="vendor-name" type="text" name="name" value={formData.name} onChange={handleInputChange} className={inputCls} autoFocus required />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px] gap-4">
+                      <div>
+                        <label htmlFor="vendor-time" className={labelCls}>Delivery time</label>
+                        <input id="vendor-time" type="text" name="delivery_time" value={formData.delivery_time} onChange={handleInputChange} placeholder="e.g. Delivery within 5-6 days" className={inputCls} required />
+                      </div>
+                      <div>
+                        <label htmlFor="vendor-charge" className={labelCls}>Delivery charge (₹)</label>
+                        <input id="vendor-charge" type="number" name="delivery_charge" value={formData.delivery_charge} onChange={handleInputChange} min="0" step="0.01" className={inputCls} required />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="vendor-returns" className={labelCls}>Return policy</label>
+                      <textarea id="vendor-returns" name="return_policy" value={formData.return_policy} onChange={handleInputChange} rows="3" className={`${inputCls} resize-none`} placeholder="Enter return policy details" />
+
+                      <div className="mt-2">
+                        {pdfFile || (editingVendor?.return_policy_pdf_name && !removePdf) ? (
+                          <div className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2">
+                            <FileText className="w-4 h-4 text-red-500 shrink-0" />
+                            <span className="text-sm text-slate-700 dark:text-slate-200 truncate flex-1">{pdfFile ? pdfFile.name : editingVendor.return_policy_pdf_name}</span>
+                            {!pdfFile && (
+                              <button type="button" onClick={() => openReturnPolicy(editingVendor.id)} className="text-xs font-semibold text-emerald-600 hover:underline">View</button>
+                            )}
+                            <button type="button" onClick={() => { if (pdfFile) setPdfFile(null); else setRemovePdf(true); }} className="text-xs font-semibold text-red-600 hover:underline">Remove</button>
+                          </div>
+                        ) : (
+                          <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 px-3 py-2.5 text-sm text-slate-600 dark:text-slate-300 cursor-pointer hover:border-emerald-500 hover:text-emerald-600">
+                            <Upload className="w-4 h-4" /> Upload PDF (max 5 MB)
+                            <input
+                              type="file"
+                              accept="application/pdf,.pdf"
+                              className="sr-only"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!f) return;
+                                if (!f.name.toLowerCase().endsWith('.pdf')) { toast.error('Please choose a PDF file'); return; }
+                                if (f.size > 5 * 1024 * 1024) { toast.error('The PDF must be under 5 MB'); return; }
+                                setPdfFile(f);
+                                setRemovePdf(false);
+                              }}
+                            />
+                          </label>
+                        )}
+                        <p className="text-[11px] text-slate-400 mt-1">Type the policy, upload a PDF, or both. The PDF is visible to admins only.</p>
+                      </div>
+                    </div>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={formData.sell_as_collabo}
+                        onChange={(e) => setFormData(prev => ({ ...prev, sell_as_collabo: e.target.checked }))}
+                        className="mt-0.5 w-4 h-4 accent-emerald-600"
+                      />
+                      <span>
+                        <span className="block text-sm font-medium text-slate-900 dark:text-white">Sell as CollaboKart</span>
+                        <span className="block text-xs text-slate-500">Buyers see "Sold by CollaboKart". This vendor's name stays visible to admins only.</span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-slate-200 dark:border-slate-700">
+                    <button type="button" onClick={closeModal} className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700">
+                      Cancel
+                    </button>
+                    <button type="submit" disabled={saving} className="disabled:opacity-50 flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700">
+                      <Save className="w-4 h-4" />
+                      {saving ? 'Saving…' : editingVendor ? 'Save changes' : 'Add vendor'}
+                    </button>
+                  </div>
+                </form>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
     </div>
   );
 };

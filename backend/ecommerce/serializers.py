@@ -15,9 +15,48 @@ class BrandSerializer(serializers.ModelSerializer):
         fields = ['id', 'name']
 
 class VendorSerializer(serializers.ModelSerializer):
+    # The PDF itself is only downloadable through the admin-only endpoint.
+    return_policy_pdf = serializers.FileField(write_only=True, required=False)
+    remove_return_policy_pdf = serializers.BooleanField(write_only=True, required=False)
+
     class Meta:
         model = Vendor
-        fields = ['id', 'name', 'return_policy', 'delivery_time', 'delivery_charge', 'sell_as_collabo']
+        fields = ['id', 'name', 'return_policy', 'delivery_time', 'delivery_charge', 'sell_as_collabo',
+                  'return_policy_pdf', 'return_policy_pdf_name', 'remove_return_policy_pdf']
+        read_only_fields = ['return_policy_pdf_name']
+
+    def validate_return_policy_pdf(self, f):
+        if f.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError('The PDF must be under 5 MB.')
+        start = f.read(5)
+        f.seek(0)
+        if not f.name.lower().endswith('.pdf') or start != b'%PDF-':
+            raise serializers.ValidationError('Please upload a PDF file.')
+        return f
+
+    def _apply_pdf(self, data, old=None):
+        remove = data.pop('remove_return_policy_pdf', False)
+        upload = data.get('return_policy_pdf')
+        if upload:
+            data['return_policy_pdf_name'] = upload.name[-200:]
+        elif remove:
+            data['return_policy_pdf'] = ''
+            data['return_policy_pdf_name'] = ''
+        if (upload or remove) and old and old.return_policy_pdf:
+            old.return_policy_pdf.delete(save=False)
+        return data
+
+    def create(self, validated_data):
+        return super().create(self._apply_pdf(validated_data))
+
+    def update(self, instance, validated_data):
+        return super().update(instance, self._apply_pdf(validated_data, instance))
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not is_catalog_admin(getattr(self.context.get('request'), 'user', None)):
+            data.pop('return_policy_pdf_name', None)
+        return data
 
 def _force_https(url):
     if isinstance(url, str) and url.startswith('http://'):

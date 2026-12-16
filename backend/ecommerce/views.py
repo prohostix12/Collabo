@@ -31,6 +31,7 @@ from accounts.rbac import (
     user_has_any_permission,
 )
 from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog
+from django.http import FileResponse
 from .branding import collabo_q, is_catalog_admin
 from .serializers import (
     ProductSerializer, CartSerializer, CartItemSerializer,
@@ -122,9 +123,26 @@ class VendorViewSet(viewsets.ModelViewSet):
             return Vendor.objects.all()
         return Vendor.objects.none()
 
+    @action(detail=True, methods=['get'], url_path='return-policy')
+    def return_policy_file(self, request, pk=None):
+        if not is_catalog_admin(request.user):
+            return Response({'error': 'Admins only'}, status=status.HTTP_403_FORBIDDEN)
+        vendor = self.get_object()
+        if not vendor.return_policy_pdf or not vendor.return_policy_pdf.storage.exists(vendor.return_policy_pdf.name):
+            return Response({'error': 'No PDF uploaded'}, status=status.HTTP_404_NOT_FOUND)
+        return FileResponse(vendor.return_policy_pdf.open('rb'), content_type='application/pdf',
+                            filename=vendor.return_policy_pdf_name or 'return-policy.pdf')
+
+    def perform_destroy(self, instance):
+        if instance.return_policy_pdf:
+            instance.return_policy_pdf.delete(save=False)
+        instance.delete()
+
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [permissions.AllowAny()]
+        if self.action == 'return_policy_file':
+            return [permissions.IsAuthenticated()]
         if self.action == 'create':
             return [require_rbac_permission('products.create', 'products.manage', 'sellers.create', 'sellers.manage', require_all=False)()]
         if self.action in ['update', 'partial_update']:

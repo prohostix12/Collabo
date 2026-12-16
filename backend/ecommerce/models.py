@@ -1,3 +1,6 @@
+import uuid
+from django.conf import settings as django_settings
+from django.core.files.storage import FileSystemStorage
 from django.db import models
 from django.utils import timezone
 from accounts.models import User
@@ -24,6 +27,15 @@ class Brand(models.Model):
     def __str__(self):
         return self.name
 
+def private_storage():
+    """Files outside MEDIA_ROOT: nginx never serves them, only our own views do."""
+    return FileSystemStorage(location=django_settings.DATA_DIR / 'private')
+
+
+def vendor_policy_path(instance, filename):
+    return f'vendor_policies/{uuid.uuid4().hex}.pdf'
+
+
 class Vendor(models.Model):
     name = models.CharField(max_length=255)
     return_policy = models.TextField(blank=True, default='')
@@ -31,6 +43,9 @@ class Vendor(models.Model):
     delivery_charge = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     sell_as_collabo = models.BooleanField(default=False, db_default=False,
                                           help_text='Buyers see "Sold by CollaboKart" for this vendor\'s products')
+    return_policy_pdf = models.FileField(upload_to=vendor_policy_path, storage=private_storage,
+                                         blank=True, db_default='')
+    return_policy_pdf_name = models.CharField(max_length=200, blank=True, default='', db_default='')
 
     def __str__(self):
         return self.name
