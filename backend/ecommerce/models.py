@@ -29,6 +29,8 @@ class Vendor(models.Model):
     return_policy = models.TextField(blank=True, default='')
     delivery_time = models.CharField(max_length=255, default='Free delivery by Tomorrow')
     delivery_charge = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    sell_as_collabo = models.BooleanField(default=False, db_default=False,
+                                          help_text='Buyers see "Sold by CollaboKart" for this vendor\'s products')
 
     def __str__(self):
         return self.name
@@ -55,6 +57,14 @@ class Product(models.Model):
     category = models.CharField(max_length=100)
     brand = models.CharField(max_length=100, blank=True, default='')
     vendor = models.ForeignKey(Vendor, on_delete=models.SET_NULL, null=True, blank=True, related_name='products')
+    # Empty = follow the vendor's setting; True/False overrides it for this product.
+    sell_as_collabo = models.BooleanField(null=True, blank=True)
+
+    @property
+    def sold_as_collabo(self):
+        if self.sell_as_collabo is not None:
+            return self.sell_as_collabo
+        return bool(self.vendor_id and self.vendor.sell_as_collabo)
     return_policy = models.TextField(blank=True, default='')
     price = models.DecimalField(max_digits=12, decimal_places=2)
     discount_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)

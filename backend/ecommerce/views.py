@@ -31,6 +31,7 @@ from accounts.rbac import (
     user_has_any_permission,
 )
 from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog
+from .branding import collabo_q, is_catalog_admin
 from .serializers import (
     ProductSerializer, CartSerializer, CartItemSerializer,
     AddressSerializer, OrderSerializer, OrderItemSerializer,
@@ -114,6 +115,13 @@ class VendorViewSet(viewsets.ModelViewSet):
     queryset = Vendor.objects.all()
     serializer_class = VendorSerializer
 
+    def get_queryset(self):
+        user = self.request.user
+        profile = getattr(user, 'seller_profile', None) if user.is_authenticated else None
+        if is_catalog_admin(user) or (profile and profile.verification_status == 'approved'):
+            return Vendor.objects.all()
+        return Vendor.objects.none()
+
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [permissions.AllowAny()]
@@ -162,6 +170,14 @@ class CategoryViewSet(viewsets.ModelViewSet):
 class BrandViewSet(viewsets.ModelViewSet):
     queryset = Brand.objects.all()
     serializer_class = BrandSerializer
+
+    def get_queryset(self):
+        # Imports often copy the supplier name into "brand".
+        queryset = Brand.objects.all()
+        if not is_catalog_admin(self.request.user):
+            for name in Vendor.objects.filter(sell_as_collabo=True).values_list('name', flat=True):
+                queryset = queryset.exclude(name__iexact=name)
+        return queryset
 
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
@@ -291,6 +307,11 @@ class ProductViewSet(viewsets.ModelViewSet):
             # A seller deactivating a listing hides it here without touching
             # its stock or order history (unlike deleting it).
             queryset = queryset.filter(status='approved', is_active=True)
+
+        # A seller's public store must not list what is sold as CollaboKart,
+        # or the store name would give the source away.
+        if seller_id and not (is_admin or is_own_listings):
+            queryset = queryset.exclude(collabo_q())
 
         return queryset
 
@@ -3877,7 +3898,7 @@ class SellerStorefrontView(views.APIView):
         if not profile or profile.verification_status != 'approved':
             return Response({'error': 'Seller store not available'}, status=status.HTTP_404_NOT_FOUND)
 
-        products = Product.objects.filter(seller=seller).order_by('-created_at')
+        products = Product.objects.filter(seller=seller).exclude(collabo_q()).order_by('-created_at')
         avg = SellerReview.objects.filter(seller=seller).aggregate(
             avg=Avg('rating'))['avg'] or 0
         review_count = SellerReview.objects.filter(seller=seller).count()

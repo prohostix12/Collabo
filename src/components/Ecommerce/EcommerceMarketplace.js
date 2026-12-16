@@ -1456,6 +1456,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [editProdShippingCharge, setEditProdShippingCharge] = useState('49');
   const [editProdDelivery, setEditProdDelivery] = useState('Free delivery by Tomorrow');
   const [editProdVendor, setEditProdVendor] = useState('');
+  // '' = follow the vendor, 'true' = CollaboKart, 'false' = real seller
+  const [newProdSellAs, setNewProdSellAs] = useState('');
+  const [editProdSellAs, setEditProdSellAs] = useState('');
   const [editProdReturnPolicy, setEditProdReturnPolicy] = useState('');
   const [vendorsList, setVendorsList] = useState([]);
   const [editProdCommissionRate, setEditProdCommissionRate] = useState('10');
@@ -1800,6 +1803,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     setEditProdCommissionRate(p.commission_rate || '10');
     setEditProdLinkDiscount(p.link_discount_percent ?? '0');
     setEditProdSellerInfo(p.seller_info || '');
+    setEditProdSellAs(p.sell_as_collabo == null ? '' : String(p.sell_as_collabo));
     setEditProdHighlights(Array.isArray(p.highlights) ? p.highlights.join('\n') : (p.highlights || ''));
     setEditProdOffers(Array.isArray(p.offers) ? p.offers.join('\n') : (p.offers || ''));
     setEditProdSpecifications(typeof p.specifications === 'string' ? p.specifications : JSON.stringify(p.specifications || {}));
@@ -4494,7 +4498,10 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 p-6 rounded-[28px] shadow-sm space-y-4">
                   <div className="space-y-2">
                     <h1 className="text-xl sm:text-2xl font-black tracking-tight leading-tight dark:text-white">{selectedProduct.name}</h1>
-                    {selectedProduct.seller_store_slug && (
+                    {selectedProduct.sold_as_collabo && (
+                      <p className="text-sm text-slate-500">Sold by <span className="font-bold text-orange-600">CollaboKart</span></p>
+                    )}
+                    {!selectedProduct.sold_as_collabo && selectedProduct.seller_store_slug && (
                       <button
                         onClick={() => navigate(`/store/${selectedProduct.seller_store_slug}`)}
                         className="text-sm text-orange-600 hover:text-orange-700 hover:underline inline-block"
@@ -7723,6 +7730,21 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         </select>
                       </div>
 
+                      {(user?.is_staff || user?.user_type === 'admin') && (
+                        <div className="space-y-1">
+                          <label className="font-bold text-slate-450 dark:text-slate-400">Seller shown to buyers</label>
+                          <select
+                            value={editingProduct ? editProdSellAs : newProdSellAs}
+                            onChange={(e) => (editingProduct ? setEditProdSellAs : setNewProdSellAs)(e.target.value)}
+                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-normal text-sm"
+                          >
+                            <option value="">Follow the vendor's setting</option>
+                            <option value="true">Sold by CollaboKart</option>
+                            <option value="false">Show the real seller</option>
+                          </select>
+                        </div>
+                      )}
+
                       <div className="space-y-1 lg:col-span-2">
                         <label className="font-bold text-slate-450 dark:text-slate-400">Return Policy</label>
                         <textarea
@@ -8112,6 +8134,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                   commission_rate: Number(editProdCommissionRate),
                                   link_discount_percent: Number(editProdLinkDiscount),
                                   seller_info: editProdSellerInfo,
+                                  vendor: editProdVendor || null,
+                                  sell_as_collabo: editProdSellAs === '' ? null : editProdSellAs === 'true',
                                   highlights: editProdHighlights.split('\n').filter(s=>s.trim()),
                                   offers: editProdOffers.split('\n').filter(s=>s.trim()),
                                   specifications: parseSpecs(editProdSpecifications),
@@ -8138,6 +8162,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                   product_shipping_charge: Number(newProdShippingCharge) || 0,
                                   delivery: newProdDelivery || 'Free delivery by Tomorrow',
                                   vendor: newProdVendor || null,
+                                  sell_as_collabo: newProdSellAs === '' ? null : newProdSellAs === 'true',
                                   return_policy: newProdReturnPolicy,
                                   commission_rate: Number(newProdCommissionRate),
                                   link_discount_percent: Number(newProdLinkDiscount),

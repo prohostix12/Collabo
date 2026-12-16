@@ -14,7 +14,8 @@ const VendorManagement = () => {
     name: '',
     return_policy: '',
     delivery_time: 'Free delivery by Tomorrow',
-    delivery_charge: '0'
+    delivery_charge: '0',
+    sell_as_collabo: false
   });
 
   useEffect(() => {
@@ -40,7 +41,8 @@ const VendorManagement = () => {
         name: vendor.name,
         return_policy: vendor.return_policy,
         delivery_time: vendor.delivery_time,
-        delivery_charge: vendor.delivery_charge.toString()
+        delivery_charge: vendor.delivery_charge.toString(),
+        sell_as_collabo: !!vendor.sell_as_collabo
       });
     } else {
       setEditingVendor(null);
@@ -48,7 +50,8 @@ const VendorManagement = () => {
         name: '',
         return_policy: '',
         delivery_time: 'Free delivery by Tomorrow',
-        delivery_charge: '0'
+        delivery_charge: '0',
+        sell_as_collabo: false
       });
     }
     setShowModal(true);
@@ -137,7 +140,12 @@ const VendorManagement = () => {
               <div className="p-2.5 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 rounded-lg">
                 <Box className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-slate-900 dark:text-white text-lg">{vendor.name}</h3>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-lg">{vendor.name}</h3>
+                <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${vendor.sell_as_collabo ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-500'}`}>
+                  {vendor.sell_as_collabo ? 'Buyers see: CollaboKart' : 'Buyers see the real seller'}
+                </span>
+              </div>
             </div>
             
             <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
@@ -251,6 +259,19 @@ const VendorManagement = () => {
                     placeholder="Enter return policy details..."
                   />
                 </div>
+
+                <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.sell_as_collabo}
+                    onChange={(e) => setFormData(prev => ({ ...prev, sell_as_collabo: e.target.checked }))}
+                    className="mt-0.5 w-4 h-4 accent-orange-500"
+                  />
+                  <span>
+                    <span className="block text-sm font-medium text-slate-900 dark:text-white">Sell as CollaboKart</span>
+                    <span className="block text-xs text-slate-500">Buyers see "Sold by CollaboKart". This vendor's name stays visible to admins only.</span>
+                  </span>
+                </label>
 
                 <div className="pt-4 flex gap-3">
                   <button

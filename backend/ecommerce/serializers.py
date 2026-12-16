@@ -2,6 +2,8 @@ from rest_framework import serializers
 from django.conf import settings
 from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ProductInfluencerMedia, SellerReview, SellerPayout, NewsletterSubscriber, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog
 
+from .branding import is_catalog_admin, mask_product
+
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
@@ -15,7 +17,7 @@ class BrandSerializer(serializers.ModelSerializer):
 class VendorSerializer(serializers.ModelSerializer):
     class Meta:
         model = Vendor
-        fields = ['id', 'name', 'return_policy', 'delivery_time', 'delivery_charge']
+        fields = ['id', 'name', 'return_policy', 'delivery_time', 'delivery_charge', 'sell_as_collabo']
 
 def _force_https(url):
     if isinstance(url, str) and url.startswith('http://'):
@@ -172,7 +174,7 @@ class ProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = [
             'id', 'seller', 'seller_username', 'status', 'rejection_reason', 'is_active', 'name', 'category', 'brand',
-            'vendor', 'vendor_details', 'return_policy',
+            'vendor', 'vendor_details', 'sell_as_collabo', 'return_policy',
             'price', 'discount_price', 'discount_percent', 'rating', 'reviews_count', 'purchase_count',
             'image', 'images', 'colors', 'description', 'stock', 'delivery', 'specifications', 'attributes',
             'highlights', 'offers', 'seller_info', 'qa_section', 'seller_store_slug', 'seller_store_name',
@@ -182,6 +184,13 @@ class ProductSerializer(serializers.ModelSerializer):
         # status/rejection_reason are admin-controlled only — set via the approve/reject
         # actions on ProductViewSet, never directly through create/update payloads.
         read_only_fields = ['seller', 'discount_percent', 'status', 'rejection_reason']
+
+    def validate(self, attrs):
+        # Only admins decide what is presented as CollaboKart's own.
+        request = self.context.get('request')
+        if 'sell_as_collabo' in attrs and not is_catalog_admin(getattr(request, 'user', None)):
+            attrs.pop('sell_as_collabo')
+        return super().validate(attrs)
 
     def get_purchase_count(self, obj):
         """Units actually bought: all non-cancelled, non-returned order lines."""
@@ -217,6 +226,12 @@ class ProductSerializer(serializers.ModelSerializer):
                 {**c, 'image': _force_https(c.get('image'))} if isinstance(c, dict) else c
                 for c in data['colors']
             ]
+        data['sold_as_collabo'] = instance.sold_as_collabo
+        if data['sold_as_collabo']:
+            user = getattr(self.context.get('request'), 'user', None)
+            own = bool(user and user.is_authenticated and user.pk == instance.seller_id)
+            if not (own or is_catalog_admin(user)):
+                mask_product(data, instance)
         return data
 
 class CartItemSerializer(serializers.ModelSerializer):
