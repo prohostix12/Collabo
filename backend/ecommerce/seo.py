@@ -39,7 +39,7 @@ def sitemap_xml(request):
     urls = [_url(base, path, None, freq, prio) for path, freq, prio in STATIC_PATHS]
 
     stores = SellerProfile.objects.filter(
-        verification_status='approved', store_slug__isnull=False,
+        verification_status='approved', store_slug__isnull=False, store_visible=True,
     ).exclude(store_slug='').order_by('id')
     for s in stores:
         urls.append(_url(base, f'/store/{s.store_slug}', None, 'weekly', '0.6'))

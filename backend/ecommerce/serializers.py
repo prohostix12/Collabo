@@ -200,7 +200,8 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def get_seller_store_slug(self, obj):
         profile = self._seller_storefront(obj)
-        return profile.store_slug if profile else None
+        # A hidden store keeps its name on the product page but loses the link.
+        return profile.store_slug if profile and profile.store_visible else None
 
     def get_seller_store_name(self, obj):
         profile = self._seller_storefront(obj)

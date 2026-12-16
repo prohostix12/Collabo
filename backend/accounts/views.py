@@ -1304,7 +1304,7 @@ class StorefrontView(generics.RetrieveAPIView):
     lookup_url_kwarg = 'slug'
 
     def get_queryset(self):
-        return SellerProfile.objects.filter(verification_status='approved').select_related('user')
+        return SellerProfile.objects.filter(verification_status='approved', store_visible=True).select_related('user')
 
 
 class AdminSellerStoreView(generics.RetrieveUpdateAPIView):

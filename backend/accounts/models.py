@@ -213,6 +213,7 @@ class SellerProfile(models.Model):
     store_logo = models.TextField(blank=True, default='', help_text="Store logo image URL or base64 data")
     store_banner = models.TextField(blank=True, default='', help_text="Store banner image URL or base64 data")
     store_banner_height = models.PositiveIntegerField(default=208, help_text="Storefront banner height in pixels, freely set by the seller")
+    store_visible = models.BooleanField(default=True, db_default=True, help_text="Seller switch: show the public storefront page at /store/<slug>")
     store_tagline = models.CharField(max_length=200, blank=True, default='')
     store_description = models.TextField(blank=True, default='')
     store_theme_color = models.CharField(max_length=20, blank=True, default='#f97316')

@@ -42,6 +42,7 @@ const StoreBuilder = ({ sellerId, sellerLabel, onClose }) => {
           store_tagline: profileRes.data.store_tagline || '',
           store_description: profileRes.data.store_description || '',
           store_theme_color: profileRes.data.store_theme_color || '#f97316',
+          store_visible: profileRes.data.store_visible !== false,
           featured_product_ids: profileRes.data.featured_product_ids || [],
           store_sections: profileRes.data.store_sections || [],
           verification_status: profileRes.data.verification_status,
@@ -89,10 +90,26 @@ const StoreBuilder = ({ sellerId, sellerLabel, onClose }) => {
     return { ...f, store_sections: list };
   });
 
+  // Saved on its own, straight away, so hiding the store doesn't depend on "Save".
+  const [togglingVisible, setTogglingVisible] = useState(false);
+  const toggleVisible = async () => {
+    const next = !form.store_visible;
+    setTogglingVisible(true);
+    try {
+      await api.patch(profileEndpoint, { store_visible: next });
+      setVal('store_visible', next);
+      toast.success(next ? 'Your store is now visible' : 'Your store is now hidden');
+    } catch {
+      toast.error('Could not change store visibility');
+    } finally {
+      setTogglingVisible(false);
+    }
+  };
+
   const save = async () => {
     setSaving(true);
     try {
-      const { verification_status, ...payload } = form;
+      const { verification_status, store_visible, ...payload } = form;
       const res = await api.patch(profileEndpoint, payload);
       setForm((f) => ({ ...f, store_slug: res.data.store_slug }));
       toast.success('Store saved');
@@ -132,11 +149,33 @@ const StoreBuilder = ({ sellerId, sellerLabel, onClose }) => {
         <div className={sectionCls}>
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-1.5"><Store className="w-4 h-4 text-orange-500" /> Store identity</h3>
-            {form.store_slug && (
+            {form.store_slug && form.store_visible && (
               <a href={`/store/${form.store_slug}`} target="_blank" rel="noreferrer" className="text-[11px] font-semibold text-orange-600 hover:underline whitespace-nowrap">
                 View live store ↗
               </a>
             )}
+          </div>
+
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-gray-200 dark:border-gray-700 p-3.5">
+            <div>
+              <p className="text-xs font-bold text-gray-900 dark:text-white">{form.store_visible ? 'Store is visible' : 'Store is hidden'}</p>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                {form.store_visible
+                  ? 'Shoppers can open your store page.'
+                  : 'Shoppers cannot open your store page. Your products are still on sale.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.store_visible}
+              aria-label="Show my store to shoppers"
+              onClick={toggleVisible}
+              disabled={togglingVisible}
+              className={`relative w-11 h-6 rounded-full shrink-0 transition-colors disabled:opacity-50 ${form.store_visible ? 'bg-orange-500' : 'bg-gray-300 dark:bg-gray-600'}`}
+            >
+              <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${form.store_visible ? 'translate-x-5' : ''}`} />
+            </button>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
