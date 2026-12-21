@@ -3295,13 +3295,6 @@ def _strip_html(html_string):
     return '\n'.join(line for line in lines if line).strip()
 
 
-CATEGORY_ICON_MAP = {
-    'electronics': '💻', 'mobiles': '📱', 'fashion': '👗', 'beauty': '💄',
-    'home': '🏠', 'kitchen': '🍳', 'sports': '⚽', 'books': '📚',
-    'toys': '🧸', 'health': '💊', 'grocery': '🛒', 'automotive': '🚗',
-}
-
-
 MAX_IMPORT_BYTES = 10 * 1024 * 1024
 MAX_IMPORT_PRODUCTS = 2000
 
@@ -3315,11 +3308,50 @@ def _first_value(row, *names):
     return ''
 
 
+def _category_key(name):
+    """Spelling-tolerant form of a category name, so 'Toy' finds 'Toys' and
+    'Home and Kitchen' finds 'Home & Kitchen'."""
+    words = re.findall(r'\w+', re.sub(r"['\u2019]", '', name.lower()))
+    out = []
+    for w in words:
+        if w == 'and':
+            continue
+        if len(w) > 3:
+            if w.endswith('ies'):
+                w = w[:-3] + 'y'
+            elif re.search(r'(ch|sh|x|ss|zz)es$', w):
+                w = w[:-2]
+            elif w.endswith('s') and not w.endswith('ss'):
+                w = w[:-1]
+        out.append(w)
+    return ' '.join(sorted(out))
+
+
+def _match_category(names, existing_categories, categories_by_key):
+    """The existing category for the first of `names` that has one, or None.
+    Bulk upload never creates categories."""
+    for name in names:
+        found = existing_categories.get(name.lower()) or categories_by_key.get(_category_key(name))
+        if found:
+            return found
+    return None
+
+
+def _shopify_category_names(row):
+    """Every category name a Shopify row offers, most specific first."""
+    names = []
+    for col in ('Type', 'Product Category', 'Custom Product Type', 'Standardized Product Type'):
+        # 'Apparel & Accessories > Clothing > Dresses' -> Dresses, Clothing, Apparel & Accessories
+        names += reversed((row.get(col) or '').split('>'))
+    names += (row.get('Tags') or '').split(',')
+    return [n.strip() for n in names if n.strip()]
+
+
 # The template mirrors the seller's "Add Product" form field for field: one row = one product.
 # (heading, required, column width, hint shown as a note on the heading)
 TEMPLATE_COLUMNS = [
     ('Product Name', True, 36, 'Required. Name of the product.'),
-    ('Category', True, 22, 'Required. Choose from the dropdown. Sellers can only use existing categories.'),
+    ('Category', True, 22, 'Required. Choose from the dropdown. Only existing categories can be used.'),
     ('Brand', False, 18, 'Optional. Brand name.'),
     ('Price', True, 12, 'Required. Regular price (MRP) in INR, numbers only.'),
     ('Sale Price', False, 12, 'Optional. Selling price in INR. Must be lower than Price. Leave blank for no discount.'),
@@ -3397,7 +3429,7 @@ def _is_web_link(u):
     return u.lower().startswith(('http://', 'https://'))
 
 
-def _collabo_product(row, existing_categories, is_admin, default_stock):
+def _collabo_product(row, find_category, default_stock):
     """Check one row of the Collabo template with the same rules as the Add Product form.
     Returns (fields for Product, None) or (None, reason the row is skipped)."""
     def cell(name):
@@ -3422,13 +3454,11 @@ def _collabo_product(row, existing_categories, is_admin, default_stock):
             discount_price = sale
 
     cat_raw = cell('Category')
-    if not cat_raw:
-        return None, 'Missing Category'
-    cat_name = existing_categories.get(cat_raw.lower())
+    cat_name = find_category([cat_raw] if cat_raw else [])
     if not cat_name:
-        if not is_admin:
-            return None, f'Category "{cat_raw}" does not exist. Pick one from the Category dropdown in the template.'
-        cat_name = cat_raw[:100]
+        if not cat_raw:
+            return None, 'Missing Category'
+        return None, f'Category "{cat_raw}" does not exist. Pick one from the Category dropdown in the template.'
 
     main_image = cell('Main Image')
     if not main_image:
@@ -3619,7 +3649,7 @@ def import_template(request):
         ('This sheet has the same fields as the Add Product form in your dashboard. One row = one product.', False),
         ('1. Open the "Products" sheet. Row 2 is an EXAMPLE (its name starts with "EXAMPLE - "): overwrite it or delete it. It is never imported.', False),
         ('2. Orange headings are required (Product Name, Category, Price, Main Image, Description). Grey headings are optional.', False),
-        ('3. Category: pick from the dropdown. Sellers can only use existing categories.', False),
+        ('3. Category: pick from the dropdown. Only existing categories can be used; uploading never creates new ones.', False),
         ('4. Price is the regular price (MRP). Sale Price is the selling price and must be lower than Price; leave it blank for no discount.', False),
         ('5. Stock is a whole number. If it is blank or 0, the default stock you choose on the upload screen is used.', False),
         ('6. Photos must be web links (https://...). Main Image is the first photo; put more links in Additional Images, separated by commas.', False),
@@ -3657,6 +3687,11 @@ def import_shopify_csv(request):
       dry_run=true      Only analyse the file and return a preview; saves nothing.
       default_stock=N   Stock to use for rows whose stock in the file is 0/blank
                         (Shopify exports often carry 0 for untracked items).
+      default_category=NAME
+                        Existing category for rows whose category in the file is blank or
+                        matches none. Without it those rows are skipped.
+
+    Categories are only ever matched to existing ones, never created.
     """
     user = request.user
     is_admin = user_has_any_permission(
@@ -3687,7 +3722,20 @@ def import_shopify_csv(request):
     except ValueError as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
-    existing_categories = {c.name.lower(): c.name for c in Category.objects.all()}
+    existing_categories, categories_by_key = {}, {}
+    for name in Category.objects.values_list('name', flat=True):
+        existing_categories[name.lower()] = name
+        categories_by_key.setdefault(_category_key(name), name)
+
+    default_category = None
+    raw_category = str(request.data.get('default_category', '')).strip()
+    if raw_category:
+        default_category = existing_categories.get(raw_category.lower())
+        if not default_category:
+            return Response({'error': f'Category "{raw_category}" does not exist'}, status=status.HTTP_400_BAD_REQUEST)
+
+    def find_category(names):
+        return _match_category(names, existing_categories, categories_by_key) or default_category
 
     header_names = {h.lower() for h in header}
     if 'product name' in header_names:
@@ -3750,14 +3798,14 @@ def import_shopify_csv(request):
             if title.lower() in seen_titles:
                 item.update(status='duplicate', reason='Repeated earlier in this file (only the first is added)')
                 continue
-            fields, reason = _collabo_product(row, existing_categories, is_admin, default_stock)
+            fields, reason = _collabo_product(row, find_category, default_stock)
             if reason:
                 item.update(status='skipped', reason=reason)
                 continue
             seen_titles.add(title.lower())
             item.update(category=fields['cat_name'], brand=fields['vendor'], price=str(fields['discount_price'] or fields['price']),
                         stock=fields['stock'], variants=0, images=len(fields['images']), image=fields['image'],
-                        new_category=fields['cat_name'].lower() not in existing_categories)
+                        file_category=(row.get('Category') or '').strip())
             to_create.append(dict(title=title[:255], item=item, **fields))
             continue
 
@@ -3800,13 +3848,12 @@ def import_shopify_csv(request):
         except (InvalidOperation, ValueError):
             pass
 
-        cat_raw = _first_value(main, 'Type', 'Product Category', 'Custom Product Type', 'Standardized Product Type')
-        if not cat_raw:
-            cat_raw = (_first_value(main, 'Tags').split(',')[0] or '').strip()
-        cat_raw = cat_raw.split('>')[-1].strip() or 'General'
-        cat_name = existing_categories.get(cat_raw.lower()) or (cat_raw if any(ch.isupper() for ch in cat_raw) else cat_raw.title())[:100]
-        if not is_admin and cat_name.lower() not in existing_categories:
-            item.update(status='skipped', reason=f'Category "{cat_raw}" does not exist. Use one from the Category dropdown in the template.')
+        cat_names = _shopify_category_names(main)
+        cat_raw = cat_names[0] if cat_names else ''
+        cat_name = find_category(cat_names)
+        if not cat_name:
+            item.update(status='skipped', reason=(f'Category "{cat_raw}" does not exist. Use an existing category name in the Type column.'
+                                                  if cat_raw else 'Missing category (Type column)'))
             continue
 
         try:
@@ -3846,7 +3893,7 @@ def import_shopify_csv(request):
         vendor = (_first_value(main, 'Vendor') or 'Unknown')[:100]
         seen_titles.add(title.lower())
         item.update(category=cat_name, brand=vendor, price=str(discount_price or price), stock=stock, variants=variant_count,
-                    images=len(images), image=main_image, new_category=cat_name.lower() not in existing_categories)
+                    images=len(images), image=main_image, file_category=cat_raw)
         to_create.append(dict(title=title[:255], cat_name=cat_name, vendor=vendor, price=price, discount_price=discount_price,
                               description=_strip_html(main.get('Body (HTML)') or '') or title, stock=stock, delivery=delivery,
                               image=main_image, images=extra_images, specs=specs, item=item,
@@ -3875,9 +3922,6 @@ def import_shopify_csv(request):
                 with transaction.atomic():
                     if spec['vendor']:
                         Brand.objects.get_or_create(name=spec['vendor'])
-                    icon = CATEGORY_ICON_MAP.get(spec['cat_name'].lower(), '📦')
-                    if is_admin:
-                        Category.objects.get_or_create(name=spec['cat_name'], defaults={'icon': icon})
                     Product.objects.create(
                         seller=user, status='approved' if is_admin else 'pending',
                         name=spec['title'], category=spec['cat_name'], brand=spec['vendor'],

@@ -1364,11 +1364,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [myOrdersTab, setMyOrdersTab] = useState('orders'); // 'orders' | 'buy-again'
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkStock, setBulkStock] = useState('10');
+  const [bulkCategory, setBulkCategory] = useState('');
   const [bulkPreview, setBulkPreview] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkFilter, setBulkFilter] = useState('all');
 
-  const closeBulkUpload = () => { setShowBulkUpload(false); setBulkFile(null); setBulkPreview(null); setBulkBusy(false); setBulkFilter('all'); };
+  const closeBulkUpload = () => { setShowBulkUpload(false); setBulkFile(null); setBulkCategory(''); setBulkPreview(null); setBulkBusy(false); setBulkFilter('all'); };
 
   const sendBulkCsv = async (dryRun) => {
     if (!bulkFile) { showToast('Choose a CSV file first', 'error'); return; }
@@ -1377,6 +1378,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       const form = new FormData();
       form.append('file', bulkFile);
       form.append('default_stock', bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0)));
+      if (bulkCategory) form.append('default_category', bulkCategory);
       if (dryRun) form.append('dry_run', 'true');
       const res = await api.post('/ecommerce/products/import-csv/', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
       if (dryRun) {
@@ -11408,7 +11410,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             </div>
             <div className="p-5 space-y-4 text-xs">
               <p className="text-slate-500 dark:text-slate-400 font-semibold leading-relaxed">
-                Download the inventory template, add your products under its headings (Shopify product export layout: Handle, Title, Body (HTML), Type = category, Variant Price, Variant Inventory Qty, Image Src; extra photos go on extra rows with the same Handle), then upload it here. Products that already exist (same name) are skipped.
+                Download the inventory template, add your products under its headings (Shopify product export layout: Handle, Title, Body (HTML), Type = category, Variant Price, Variant Inventory Qty, Image Src; extra photos go on extra rows with the same Handle), then upload it here. Products go into your existing categories; no new categories are created. Products that already exist (same name) are skipped.
               </p>
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => downloadBulkTemplate()} className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-3 py-2 rounded-lg transition-colors">Download inventory CSV template</button>
@@ -11426,6 +11428,19 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   onChange={(e) => { setBulkStock(e.target.value); setBulkPreview(null); }}
                   className="w-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 font-bold focus:outline-none dark:text-white"
                 />
+              </div>
+
+              <div className="flex items-center gap-3">
+                <label htmlFor="bulk-default-category" className="font-bold text-slate-500 dark:text-slate-400 flex-1">Category to use when the file's category doesn't match an existing one</label>
+                <select
+                  id="bulk-default-category"
+                  value={bulkCategory}
+                  onChange={(e) => { setBulkCategory(e.target.value); setBulkPreview(null); }}
+                  className="w-48 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 font-bold focus:outline-none dark:text-white"
+                >
+                  <option value="">Skip those products</option>
+                  {categoriesList.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                </select>
               </div>
 
               {bulkPreview && (
@@ -11474,7 +11489,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           <div className="font-bold text-slate-700 dark:text-slate-200 truncate">{it.name || it.handle}</div>
                           <div className="text-[10px] text-slate-400 font-semibold truncate">
                             {it.status === 'new' || it.status === 'created'
-                              ? `${it.category}${it.new_category ? ' (new category)' : ''} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
+                              ? `${it.category}${it.file_category && it.file_category.toLowerCase() !== it.category.toLowerCase() ? ` (file says "${it.file_category}")` : ''} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
                               : it.status === 'duplicate' && it.existing_id
                                 ? `Already in your catalog as "${it.existing_name}" (ID ${it.existing_id}) · ₹${it.existing_price} · stock ${it.existing_stock} · left unchanged`
                                 : it.reason}
