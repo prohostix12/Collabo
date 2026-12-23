@@ -277,7 +277,9 @@ class ProductViewSet(viewsets.ModelViewSet):
         status_param = self.request.query_params.get('status', None)
 
         if category and category != 'All':
-            queryset = queryset.filter(category=category)
+            # A main category also shows the products in its subcategories.
+            names = [category, *Category.objects.filter(parent__name=category).values_list('name', flat=True)]
+            queryset = queryset.filter(category__in=names)
         if brand:
             queryset = queryset.filter(brand=brand)
         if min_price:
