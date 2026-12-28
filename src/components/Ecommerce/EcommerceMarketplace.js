@@ -26,11 +26,13 @@ import DeleteAccountModal from '../Layout/DeleteAccountModal';
 import DeviceManagementModal from '../Layout/DeviceManagementModal';
 import VendorManagement from '../Dashboard/VendorManagement';
 import VariantManagerModal from '../Dashboard/VariantManagerModal';
-import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, exportProductsCsv } from '../Dashboard/ProductPanels';
+import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, downloadProductsExport } from '../Dashboard/ProductPanels';
 import WeeklyBestDealsSection from './WeeklyBestDealsSection';
 import DiscoverySections from './DiscoverySections';
 import SponsoredProducts from '../Ads/SponsoredProducts';
 import { getRoundedCategoryIcon } from './CategoryIcons';
+import { useStorefrontListing } from './useStorefrontListing';
+import { importInBatches } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
 
 const CATEGORIES = [
@@ -106,6 +108,16 @@ const CATEGORY_ICON_KEYWORDS = [
   ['gift', '🎁'], ['korean', '🇰🇷'], ['accessor', '🎒'], ['luggage', '🧳'], ['travel', '🧳'],
   ['art', '🎨'], ['craft', '✂️'], ['music', '🎵'], ['festival', '🎉'],
 ];
+// An API product in the shape the storefront's product cards use.
+const formatCatalogProduct = (p) => ({
+  ...p,
+  discountPrice: Number(p.discount_price),
+  discountPercent: p.discount_percent,
+  reviewsCount: p.reviews_count,
+  purchaseCount: p.purchase_count || 0,
+  price: Number(p.price),
+});
+
 const guessCategoryIcon = (name) => {
   const n = (name || '').trim().toLowerCase();
   if (!n) return '📦';
@@ -854,10 +866,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   }, [user]);
   const [productsList, setProductsList] = useState([]);
   const [sellerProducts, setSellerProducts] = useState([]);
-  const [sellerProductsLoading, setSellerProductsLoading] = useState(true);
-  const catalogList = useProductList(sellerProducts);
-  const stockList = useInventoryList(sellerProducts);
-  const { selectedProductIds: selectedCatalogIds, setSelectedProductIds: setSelectedCatalogIds } = catalogList;
   const [togglingActiveId, setTogglingActiveId] = useState(null);
   const [variantManagerProduct, setVariantManagerProduct] = useState(null);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
@@ -1075,7 +1083,23 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [filterDiscount, setFilterDiscount] = useState(0);
   const [filterInStock, setFilterInStock] = useState(false);
   const [filterFreeDelivery, setFilterFreeDelivery] = useState(false);
+  const [listingSearch, setListingSearch] = useState('');
   const [sortBy, setSortBy] = useState('trending');
+  // Category, search and filter results come from the server a page at a time, so every
+  // product in the catalogue can be found (the home page keeps using a sample).
+  const listing = useStorefrontListing({
+    enabled: currentView === 'listing' || currentView === 'categories',
+    format: formatCatalogProduct,
+    filters: {
+      category: filterCategory, brand: filterBrand, minPrice: filterMinPrice, maxPrice: filterPrice,
+      minRating: filterRating, inStock: filterInStock, minDiscount: filterDiscount,
+      freeDelivery: filterFreeDelivery, sortBy, search: listingSearch,
+    },
+  });
+  useEffect(() => {
+    const t = setTimeout(() => setListingSearch(searchQuery.trim()), 350);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   const [showMobileFilter, setShowMobileFilter] = useState(false);
 
   // Checkout & Interactive Timeline States
@@ -1194,6 +1218,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   useEffect(() => {
     try { localStorage.setItem('admin_view_tab', adminView); } catch { /* ignore */ }
   }, [adminView]);
+  // The admin Products and Inventory pages ask the server for one page at a time, so every
+  // product is reachable however many there are.
+  const catalogSellerId = user && !(user.is_staff || user.user_type === 'admin') ? user.id : null;
+  const catalogList = useProductList({ enabled: !!user && currentView === 'dashboard' && adminView === 'products', sellerId: catalogSellerId });
+  const stockList = useInventoryList({ enabled: !!user && currentView === 'dashboard' && adminView === 'inventory', sellerId: catalogSellerId });
+  const { selectedProductIds: selectedCatalogIds, setSelectedProductIds: setSelectedCatalogIds } = catalogList;
   const [broadcastMessage, setBroadcastMessage] = useState('');
   const [broadcastTarget, setBroadcastTarget] = useState('all'); // 'all' | 'buyers' | 'sellers'
   const [broadcastSending, setBroadcastSending] = useState(false);
@@ -1413,6 +1443,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkStock, setBulkStock] = useState('10');
   const [bulkCategory, setBulkCategory] = useState('');
+  const [bulkProgress, setBulkProgress] = useState(null);
   const [bulkPreview, setBulkPreview] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkFilter, setBulkFilter] = useState('all');
@@ -1421,11 +1452,32 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
   const sendBulkCsv = async (dryRun) => {
     if (!bulkFile) { showToast('Choose a CSV file first', 'error'); return; }
+    const stock = bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0));
+    // A previewed file is imported in batches, with progress, so big files don't time out.
+    if (!dryRun && bulkPreview?.upload_id) {
+      setBulkBusy(true);
+      setBulkProgress({ done: 0, total: bulkPreview.total_groups || bulkPreview.new_count, created: 0 });
+      try {
+        const r = await importInBatches({ preview: bulkPreview, defaultStock: stock, defaultCategory: bulkCategory, onProgress: setBulkProgress });
+        const msg = `Imported ${r.created.toLocaleString('en-IN')} product${r.created === 1 ? '' : 's'}${r.errors.length ? ` (${r.errors.length} could not be saved)` : ''}`;
+        showToast(msg, r.errors.length ? 'error' : 'success');
+        refreshCatalog(); fetchCategoriesAndBrands();
+        closeBulkUpload();
+      } catch (err) {
+        const done = err.partial?.created || 0;
+        showToast(`${err.response?.data?.error || 'The import stopped'}. ${done.toLocaleString('en-IN')} products were imported; upload the same file again to add the rest (products already added are skipped).`, 'error');
+        refreshCatalog(); fetchCategoriesAndBrands();
+      } finally {
+        setBulkBusy(false);
+        setBulkProgress(null);
+      }
+      return;
+    }
     setBulkBusy(true);
     try {
       const form = new FormData();
       form.append('file', bulkFile);
-      form.append('default_stock', bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0)));
+      form.append('default_stock', stock);
       if (bulkCategory) form.append('default_category', bulkCategory);
       if (dryRun) form.append('dry_run', 'true');
       const res = await api.post('/ecommerce/products/import-csv/', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
@@ -1832,8 +1884,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       setSellerProducts(formatted);
     } catch (err) {
       console.error("Error fetching seller products:", err);
-    } finally {
-      setSellerProductsLoading(false);
     }
   };
 
@@ -1846,7 +1896,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     setEditProdPrice(p.price);
     setEditProdDiscountPrice(p.discount_price || p.price);
     setEditProdRating(p.rating || '4.5');
-    setEditProdReviewsCount(p.reviewsCount || '10');
+    setEditProdReviewsCount(p.reviewsCount ?? p.reviews_count ?? '10');
     setEditProdImage(p.image);
     setEditProdImages(Array.isArray(p.images) ? [...p.images] : []);
     setEditProdDescription(p.description || '');
@@ -2238,7 +2288,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   }, []);
 
   useEffect(() => {
-    fetchProducts();
+    // Each refetch is a large request, so wait until typing pauses instead of sending one per letter.
+    const t = setTimeout(fetchProducts, searchQuery ? 500 : 0);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery]);
 
@@ -2527,7 +2579,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       .filter(Boolean)
   ).size;
 
-  const refreshCatalog = () => { fetchSellerProducts(); fetchProducts(); };
+  const refreshCatalog = () => { fetchSellerProducts(); fetchProducts(); catalogList.reload(); stockList.reload(); };
 
   const closeProductForm = () => { setEditingProduct(null); setShowAddProductForm(false); };
 
@@ -2787,17 +2839,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   };
 
   const monthlyRevenueData = getMonthlyRevenueData();
-
-  // Filter products logic
-  const filteredProducts = productsList
-    .filter(p => filterDiscount === 0 || (p.discountPercent || 0) >= filterDiscount)
-    .filter(p => !filterFreeDelivery || (p.delivery || '').toLowerCase().includes('free'))
-    .sort((a, b) => {
-      if (sortBy === 'low-high') return a.discountPrice - b.discountPrice;
-      if (sortBy === 'high-low') return b.discountPrice - a.discountPrice;
-      if (sortBy === 'rating') return b.rating - a.rating;
-      return b.rating - a.rating;
-    });
 
   const updateCartItemQuantity = async (itemId, newQuantity) => {
     try {
@@ -4177,7 +4218,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             {/* Top Category Strip (Flipkart-style) — shrinks once pinned by scroll */}
             <div className="sticky top-0 z-20 shrink-0 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 shadow-sm">
               <div className={`flex overflow-x-auto hide-scrollbar transition-all duration-200 ${isCatPageStripCompact ? 'gap-2 px-3 py-1.5' : 'gap-3 px-3 py-2.5'}`}>
-                {['All', ...categoryTree.map(c => c.name)].filter(cat => cat === 'All' || allProducts.some(p => inCategory(categoryMainOf, p.category, cat))).map((cat, idx) => {
+                {['All', ...categoryTree.map(c => c.name)].map((cat, idx) => {
                   const { Icon } = getCatIcon(cat);
                   return (
                     <button
@@ -4221,7 +4262,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             {/* Product Grid */}
             <div className="flex-1 overflow-y-auto hide-scrollbar pb-24">
               <div className="grid grid-cols-2 gap-2 sm:gap-3 p-3">
-                 {productsList.filter(p => inCategory(categoryMainOf, p.category, filterCategory)).map(prod => (
+                 {listing.items.map(prod => (
                     <div 
                       key={prod.id} 
                       onClick={() => { setSelectedProduct(prod); setCurrentView('details'); }}
@@ -4256,6 +4297,19 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       </div>
                     </div>
                  ))}
+              </div>
+              <div ref={listing.sentinelRef} className="flex flex-col items-center gap-2 py-4 text-[11px] font-semibold text-slate-500">
+                {listing.loading ? (
+                  <span className="w-5 h-5 border-2 border-slate-200 border-t-orange-500 rounded-full animate-spin" />
+                ) : listing.error ? (
+                  <button onClick={listing.retry} className="font-bold text-orange-600">Couldn't load products. Try again</button>
+                ) : listing.items.length === 0 ? (
+                  <span>No products here yet</span>
+                ) : listing.hasMore ? (
+                  <button onClick={listing.loadMore} className="bg-slate-950 text-white font-bold py-2 px-4 rounded-xl">Load more</button>
+                ) : (
+                  <span>{listing.count.toLocaleString('en-IN')} products</span>
+                )}
               </div>
             </div>
           </div>
@@ -4302,7 +4356,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                 {/* Category */}
                 <div className="space-y-2">
                   <h4 className="font-black text-[10px] text-slate-400 uppercase tracking-widest">Category</h4>
-                  <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                  <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
                     {dynamicCategories.map((cat, idx) => (
                       <React.Fragment key={idx}>
                         <button
@@ -4482,7 +4536,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   </button>
                   {isAdminUser && (
                     <span className="text-[10px] sm:text-xs font-bold text-slate-500">
-                      <span className="text-slate-950 dark:text-white font-extrabold">{filteredProducts.length}</span> Products
+                      <span className="text-slate-950 dark:text-white font-extrabold">{listing.count.toLocaleString('en-IN')}</span> Products
                     </span>
                   )}
                 </div>
@@ -4529,9 +4583,10 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               <SponsoredProducts placement="listing" limit={4} category={filterCategory && filterCategory !== 'All' ? filterCategory : ''} onOpen={openAdProduct} />
 
               {/* Grid of Product Cards */}
-              {filteredProducts.length > 0 ? (
+              {listing.items.length > 0 ? (
+                <>
                 <div className="grid grid-cols-3 sm:grid-cols-3 lg:grid-cols-3 gap-2 sm:gap-6">
-                  {filteredProducts.map((prod) => (
+                  {listing.items.map((prod) => (
                     <div 
                       key={prod.id} 
                       className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-200/50 dark:border-slate-800/50 p-4 relative group hover:shadow-xl hover:border-slate-300 dark:hover:border-slate-700 transition-all"
@@ -4628,6 +4683,23 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       </div>
                     </div>
                   ))}
+                </div>
+                <div ref={listing.sentinelRef} className="flex flex-col items-center gap-2 py-6 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  <span>Showing {listing.items.length.toLocaleString('en-IN')} of {listing.count.toLocaleString('en-IN')} products</span>
+                  {listing.loading ? (
+                    <span className="w-5 h-5 border-2 border-slate-200 border-t-orange-500 rounded-full animate-spin" />
+                  ) : listing.error ? (
+                    <button onClick={listing.retry} className="font-bold text-orange-600 hover:underline">Couldn't load more. Try again</button>
+                  ) : listing.hasMore && (
+                    <button onClick={listing.loadMore} className="bg-slate-950 hover:bg-slate-900 dark:bg-slate-800 text-white font-bold text-xs py-2.5 px-5 rounded-xl transition-colors">Load more</button>
+                  )}
+                </div>
+                </>
+              ) : listing.loading || (listing.error && !listing.count) ? (
+                <div className="flex justify-center py-16">
+                  {listing.error
+                    ? <button onClick={listing.retry} className="text-xs font-bold text-orange-600 hover:underline">Couldn't load products. Try again</button>
+                    : <span className="w-6 h-6 border-2 border-slate-200 border-t-orange-500 rounded-full animate-spin" />}
                 </div>
               ) : (
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 p-12 rounded-[32px] text-center max-w-sm mx-auto space-y-4 shadow-sm">
@@ -8243,7 +8315,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   {adminView === 'products' && (
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
-                        onClick={() => exportProductsCsv(sellerProducts, 'catalog-export.csv')}
+                        onClick={() => downloadProductsExport(catalogSellerId ? { seller: catalogSellerId } : {}, 'catalog-export.csv')}
                         className="flex items-center justify-center gap-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
                       >
                         <Download className="w-3.5 h-3.5" /> Export
@@ -8266,14 +8338,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
                 {adminView === 'products' ? (
                   <ProductsPanel
-                    products={sellerProducts}
-                    loading={sellerProductsLoading}
                     list={catalogList}
                     stats={[
                       {
                         label: 'TOTAL PRODUCTS',
-                        value: sellerProducts.length.toLocaleString('en-IN'),
-                        subLeft: `${sellerProducts.filter(p => p.status === 'approved').length} live`,
+                        value: (catalogList.stats?.total ?? 0).toLocaleString('en-IN'),
+                        subLeft: `${(catalogList.stats?.approved ?? 0).toLocaleString('en-IN')} live`,
                         subLeftColor: 'text-emerald-600 dark:text-emerald-400',
                         subRight: 'Active catalog',
                         icon: Package,
@@ -8297,7 +8367,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       {
                         label: 'CUSTOMERS',
                         value: sellerCustomerCount.toLocaleString('en-IN'),
-                        subLeft: `${stockList.inventoryStats.healthy} in stock`,
+                        subLeft: `${(catalogList.stats?.healthy ?? 0).toLocaleString('en-IN')} in stock`,
                         subLeftColor: 'text-slate-500 dark:text-slate-400',
                         subRight: 'Unique buyers',
                         icon: User,
@@ -8312,12 +8382,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     vendors={vendorsList}
                     onMedia={openMediaUpload}
                     onBulkEdit={() => setBulkEditOpen(true)}
-                    exportFilename="catalog-export.csv"
                   />
                 ) : (
                   <InventoryPanel
-                    products={sellerProducts}
-                    loading={sellerProductsLoading}
                     list={stockList}
                     onAdd={openNewProductForm}
                     onStockChanged={applyStockChange}
@@ -11256,7 +11323,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       const priceFactor = bulkPriceDelta ? (1 + Number(bulkPriceDelta) / 100) : null;
                       const stockDelta = bulkStockDelta ? Number(bulkStockDelta) : null;
                       const updates = selectedCatalogIds.map(id => {
-                        const p = sellerProducts.find(sp => sp.id === id);
+                        const p = catalogList.getProduct(id) || sellerProducts.find(sp => sp.id === id);
                         const row = { id };
                         if (p && priceFactor !== null) {
                           row.price = Math.max(0, Math.round(Number(p.price) * priceFactor * 100) / 100);
@@ -11406,7 +11473,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                 <button onClick={closeBulkUpload} className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-extrabold text-slate-600 dark:text-slate-300">Cancel</button>
                 {bulkPreview && bulkPreview.dry_run && bulkPreview.new_count > 0 ? (
                   <button disabled={bulkBusy} onClick={() => sendBulkCsv(false)} className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-extrabold disabled:opacity-50">
-                    {bulkBusy ? 'Importing...' : `Import ${bulkPreview.new_count} product${bulkPreview.new_count === 1 ? '' : 's'}`}
+                    {bulkBusy ? (bulkProgress ? `Importing ${bulkProgress.done.toLocaleString('en-IN')} / ${bulkProgress.total.toLocaleString('en-IN')}…` : 'Importing...') : `Import ${bulkPreview.new_count.toLocaleString('en-IN')} product${bulkPreview.new_count === 1 ? '' : 's'}`}
                   </button>
                 ) : (
                   <button disabled={bulkBusy || !bulkFile} onClick={() => sendBulkCsv(true)} className="px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-900 text-white font-extrabold disabled:opacity-50">

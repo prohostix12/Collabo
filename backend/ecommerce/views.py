@@ -9,12 +9,17 @@ import hmac
 import hashlib
 import razorpay
 import logging
+import tempfile
+import time
+import uuid
 
 logger = logging.getLogger(__name__)
 from decimal import Decimal, InvalidOperation
 from django.conf import settings
 from django.db import models as db_models
-from django.db.models import Sum, Count, Avg, F, Q
+from django.db.models import Sum, Count, Avg, F, Q, DecimalField, ExpressionWrapper
+from django.db.models.functions import Coalesce
+from django.http import HttpResponse
 from django.utils import timezone
 from datetime import timedelta, datetime
 from rest_framework import viewsets, permissions, status, filters, views, generics
@@ -245,12 +250,70 @@ class IsSellerOrReadOnly(permissions.BasePermission):
             return True
         return obj.seller == request.user or _has_catalog_write_perm(request.user, request.method)
 
+def _apply_list_filters(queryset, params):
+    """Filters behind the dashboard Products/Inventory pages and the storefront listing."""
+    q = (params.get('q') or '').strip()
+    if q:
+        match = Q(name__icontains=q) | Q(category__icontains=q)
+        if q.isdigit():
+            match |= Q(pk=int(q))
+        queryset = queryset.filter(match)
+    list_status = params.get('list_status')
+    if list_status == 'approved':
+        queryset = queryset.filter(status='approved', is_active=True, stock__gt=0)
+    elif list_status == 'inactive':
+        queryset = queryset.filter(status='approved', is_active=False)
+    elif list_status == 'out_of_stock':
+        queryset = queryset.filter(status='approved', stock__lte=0)
+    elif list_status in ('pending', 'rejected'):
+        queryset = queryset.filter(status=list_status)
+    stock_level = params.get('stock_level')
+    if stock_level == 'in_stock':
+        queryset = queryset.filter(stock__gte=10)
+    elif stock_level == 'low_stock':
+        queryset = queryset.filter(stock__gt=0, stock__lt=10)
+    elif stock_level == 'out_of_stock':
+        queryset = queryset.filter(stock__lte=0)
+    min_discount = params.get('min_discount', '')
+    if min_discount.isdigit() and int(min_discount) > 0:
+        queryset = queryset.filter(discount_percent__gte=int(min_discount))
+    if params.get('free_delivery') == 'true':
+        queryset = queryset.filter(delivery__icontains='free')
+    ids = [int(i) for i in (params.get('ids') or '').split(',') if i.strip().isdigit()]
+    if ids:
+        queryset = queryset.filter(pk__in=ids)
+    return queryset
+
+
+def _dashboard_products(request):
+    """Every product an admin may manage, or a seller's own products; None if neither."""
+    user = request.user
+    seller_id = request.query_params.get('seller', '')
+    if user_has_any_permission(user, ('products.view', 'products.manage', 'inventory.view', 'inventory.manage')):
+        qs = Product.objects.all()
+        return qs.filter(seller_id=seller_id) if seller_id.isdigit() else qs
+    if user.user_type == 'seller' and seller_id == str(user.id):
+        return Product.objects.filter(seller=user)
+    return None
+
+
+def _listing_label(status_, is_active, stock):
+    if status_ == 'approved' and not is_active:
+        return 'Inactive'
+    if status_ == 'approved' and stock <= 0:
+        return 'Out of Stock'
+    return {'approved': 'Live', 'pending': 'Pending Review', 'rejected': 'Rejected'}.get(status_, status_)
+
+
 class ProductViewSet(viewsets.ModelViewSet):
     queryset = Product.objects.select_related('seller', 'seller__seller_profile', 'vendor').all()
     serializer_class = ProductSerializer
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'brand', 'description', 'category']
-    ordering_fields = ['price', 'rating', 'created_at', 'purchase_count_annotated']
+    ordering_fields = ['id', 'name', 'price', 'rating', 'stock', 'created_at', 'purchase_count_annotated',
+                       'effective_price', 'stock_value']
+    # A fixed order keeps paging stable: without it, a product can show on two pages or none.
+    ordering = ['id']
 
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
@@ -265,7 +328,11 @@ class ProductViewSet(viewsets.ModelViewSet):
                 'orderitem__quantity',
                 filter=~db_models.Q(orderitem__order__status__in=['cancelled', 'returned']),
                 default=0,
-            )
+            ),
+            # The price a buyer pays, and what the stock on hand is worth at it.
+            effective_price=Coalesce('discount_price', 'price'),
+            stock_value=ExpressionWrapper(F('stock') * Coalesce('discount_price', 'price'),
+                                          output_field=DecimalField(max_digits=20, decimal_places=2)),
         )
         category = self.request.query_params.get('category', None)
         brand = self.request.query_params.get('brand', None)
@@ -283,9 +350,9 @@ class ProductViewSet(viewsets.ModelViewSet):
         if brand:
             queryset = queryset.filter(brand=brand)
         if min_price:
-            queryset = queryset.filter(price__gte=min_price)
+            queryset = queryset.filter(effective_price__gte=min_price)
         if max_price:
-            queryset = queryset.filter(price__lte=max_price)
+            queryset = queryset.filter(effective_price__lte=max_price)
         if min_rating:
             queryset = queryset.filter(rating__gte=min_rating)
         if in_stock == 'true':
@@ -328,6 +395,8 @@ class ProductViewSet(viewsets.ModelViewSet):
             # A seller deactivating a listing hides it here without touching
             # its stock or order history (unlike deleting it).
             queryset = queryset.filter(status='approved', is_active=True)
+
+        queryset = _apply_list_filters(queryset, self.request.query_params)
 
         # Admin only: for anyone else this would reveal which products a vendor supplies.
         vendor_id = self.request.query_params.get('vendor', '')
@@ -507,6 +576,57 @@ class ProductViewSet(viewsets.ModelViewSet):
             changes={'is_active': {'old': str(old_active), 'new': str(product.is_active)}},
         )
         return Response(ProductSerializer(product, context={'request': request}).data)
+
+    @action(detail=False, methods=['get'], url_path='catalog-stats', permission_classes=[permissions.IsAuthenticated])
+    def catalog_stats(self, request):
+        """Totals for the dashboard Products/Inventory cards, over every product the caller
+        manages (not just the page on screen). ?seller=<id> limits it to one seller."""
+        qs = _dashboard_products(request)
+        if qs is None:
+            return Response({'error': 'Not allowed'}, status=status.HTTP_403_FORBIDDEN)
+        price = Coalesce('discount_price', 'price')
+        totals = qs.aggregate(
+            total=Count('id'),
+            approved=Count('id', filter=Q(status='approved')),
+            pending=Count('id', filter=Q(status='pending')),
+            rejected=Count('id', filter=Q(status='rejected')),
+            inactive=Count('id', filter=Q(status='approved', is_active=False)),
+            out_of_stock=Count('id', filter=Q(stock__lte=0)),
+            low_stock=Count('id', filter=Q(stock__gt=0, stock__lt=10)),
+            healthy=Count('id', filter=Q(stock__gte=10)),
+            total_units=Sum('stock', filter=Q(stock__gt=0), default=0),
+            total_value=Sum(ExpressionWrapper(F('stock') * price, output_field=DecimalField(max_digits=20, decimal_places=2)),
+                            filter=Q(stock__gt=0), default=0),
+        )
+        totals['total_value'] = float(totals['total_value'] or 0)
+        totals['categories'] = sorted(c for c in qs.exclude(category='').values_list('category', flat=True).distinct() if c)
+        return Response(totals)
+
+    @action(detail=False, methods=['get'], url_path='export', permission_classes=[permissions.IsAuthenticated])
+    def export(self, request):
+        """CSV of the products matching the same filters as the list (?kind=inventory for
+        the stock sheet). Built on the server, so it covers every match, not one page."""
+        if _dashboard_products(request) is None:
+            return Response({'error': 'Not allowed'}, status=status.HTTP_403_FORBIDDEN)
+        qs = self.filter_queryset(self.get_queryset()).prefetch_related(None)
+        rows = qs.values_list('id', 'name', 'category', 'price', 'discount_price', 'stock', 'status', 'is_active')
+        out = io.StringIO()
+        writer = csv.writer(out)
+        if request.query_params.get('kind') == 'inventory':
+            writer.writerow(['ID', 'Product Name', 'Category', 'Sell Price', 'Stock', 'Stock Value', 'Stock Health'])
+            for pid, name, cat, price, sale, stock, _st, _active in rows.iterator():
+                unit = sale if sale is not None else price
+                health = 'Out of Stock' if stock <= 0 else 'Low Stock' if stock < 10 else 'In Stock'
+                writer.writerow([pid, name, cat, unit, stock, f'{unit * stock:.2f}', health])
+            filename = f'collabo-inventory-{timezone.localdate()}.csv'
+        else:
+            writer.writerow(['ID', 'Name', 'Category', 'Price', 'Sell Price', 'Stock', 'Status'])
+            for pid, name, cat, price, sale, stock, st, active in rows.iterator():
+                writer.writerow([pid, name, cat, price, sale if sale is not None else price, stock, _listing_label(st, active, stock)])
+            filename = f'collabo-products-{timezone.localdate()}.csv'
+        resp = HttpResponse(('\ufeff' + out.getvalue()).encode('utf-8'), content_type='text/csv; charset=utf-8')
+        resp['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return resp
 
     @action(detail=False, methods=['post'], url_path='bulk-update')
     def bulk_update(self, request):
@@ -3298,7 +3418,33 @@ def _strip_html(html_string):
 
 
 MAX_IMPORT_BYTES = 10 * 1024 * 1024
-MAX_IMPORT_PRODUCTS = 2000
+MAX_IMPORT_PRODUCTS = 5000
+# An upload is checked once (the preview) and then imported in batches, so no single
+# request runs long enough to time out. The checked rows wait here between batches.
+IMPORT_DIR = os.path.join(tempfile.gettempdir(), 'collabo_imports')
+IMPORT_BATCH_MAX = 500
+
+
+def _import_path(user, upload_id):
+    if not re.fullmatch(r'[0-9a-f]{32}', upload_id or ''):
+        return None
+    return os.path.join(IMPORT_DIR, f'{user.id}-{upload_id}.json')
+
+
+def _save_import(user, header, rows):
+    os.makedirs(IMPORT_DIR, exist_ok=True)
+    cutoff = time.time() - 24 * 3600
+    for name in os.listdir(IMPORT_DIR):
+        path = os.path.join(IMPORT_DIR, name)
+        try:
+            if os.path.getmtime(path) < cutoff:
+                os.remove(path)
+        except OSError:
+            pass
+    upload_id = uuid.uuid4().hex
+    with open(_import_path(user, upload_id), 'w', encoding='utf-8') as f:
+        json.dump({'header': header, 'rows': rows}, f)
+    return upload_id
 
 
 def _first_value(row, *names):
@@ -3661,7 +3807,7 @@ def import_template(request):
         ('9. Save as .xlsx (or export the Products sheet as .csv) and upload it from Bulk Upload. You get a preview first; nothing is saved until you click Import.', False),
         ('10. Products whose name you already have are skipped. A seller\'s new products go live after admin approval.', False),
         ('', False),
-        ('Limits: up to 2,000 products and 10 MB per file.', False),
+        ('Limits: up to 5,000 products and 10 MB per file. Big files are imported in batches with a progress counter.', False),
     ]
     for i, (t, bold) in enumerate(lines, start=1):
         c = guide.cell(row=i, column=1, value=t)
@@ -3703,12 +3849,26 @@ def import_shopify_csv(request):
         return Response({'error': 'Only sellers or authorized catalog admins can import products'}, status=status.HTTP_403_FORBIDDEN)
 
     csv_file = request.FILES.get('file')
-    if not csv_file:
-        return Response({'error': 'No file provided. Upload a CSV file with key "file".'}, status=status.HTTP_400_BAD_REQUEST)
-    if not csv_file.name.lower().endswith(('.csv', '.xlsx')):
-        return Response({'error': 'Upload a .xlsx (Excel) or .csv file'}, status=status.HTTP_400_BAD_REQUEST)
-    if csv_file.size > MAX_IMPORT_BYTES:
-        return Response({'error': 'File is too large (max 10 MB). Split it into smaller files.'}, status=status.HTTP_400_BAD_REQUEST)
+    upload_id = str(request.data.get('upload_id', '')).strip()
+    stored = _import_path(user, upload_id) if upload_id else None
+    if upload_id and not (stored and os.path.exists(stored)):
+        return Response({'error': 'This upload has expired. Choose the file and preview it again.'}, status=status.HTTP_400_BAD_REQUEST)
+    if not stored:
+        if not csv_file:
+            return Response({'error': 'No file provided. Upload a CSV file with key "file".'}, status=status.HTTP_400_BAD_REQUEST)
+        if not csv_file.name.lower().endswith(('.csv', '.xlsx')):
+            return Response({'error': 'Upload a .xlsx (Excel) or .csv file'}, status=status.HTTP_400_BAD_REQUEST)
+        if csv_file.size > MAX_IMPORT_BYTES:
+            return Response({'error': 'File is too large (max 10 MB). Split it into smaller files.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Batch mode: ?offset/limit import that slice of a previewed upload (upload_id).
+    offset = limit = None
+    if stored:
+        try:
+            offset = max(0, int(request.data.get('offset', 0)))
+            limit = max(1, min(int(request.data.get('limit', 200)), IMPORT_BATCH_MAX))
+        except (TypeError, ValueError):
+            return Response({'error': 'offset and limit must be whole numbers'}, status=status.HTTP_400_BAD_REQUEST)
 
     dry_run = str(request.data.get('dry_run', '')).lower() in ('1', 'true', 'yes')
     default_stock = None
@@ -3719,10 +3879,15 @@ def import_shopify_csv(request):
         except ValueError:
             return Response({'error': 'default_stock must be a whole number'}, status=status.HTTP_400_BAD_REQUEST)
 
-    try:
-        header, file_rows = _read_upload_rows(csv_file)
-    except ValueError as e:
-        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+    if stored:
+        with open(stored, encoding='utf-8') as f:
+            saved = json.load(f)
+        header, file_rows = saved['header'], saved['rows']
+    else:
+        try:
+            header, file_rows = _read_upload_rows(csv_file)
+        except ValueError as e:
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     existing_categories, categories_by_key = {}, {}
     for name in Category.objects.values_list('name', flat=True):
@@ -3769,8 +3934,13 @@ def import_shopify_csv(request):
         return Response({'error': 'No products found in the file. Add your products in the rows under the headings, then upload again.'},
                         status=status.HTTP_400_BAD_REQUEST)
     if len(groups) > MAX_IMPORT_PRODUCTS:
-        return Response({'error': f'Too many products ({len(groups)}). Upload at most {MAX_IMPORT_PRODUCTS} at a time.'},
+        return Response({'error': f'Too many products ({len(groups)}). Upload at most {MAX_IMPORT_PRODUCTS:,} at a time.'},
                         status=status.HTTP_400_BAD_REQUEST)
+    total_groups = len(groups)
+    next_offset = None
+    if offset is not None:
+        groups = dict(list(groups.items())[offset:offset + limit])
+        next_offset = offset + limit if offset + limit < total_groups else None
 
     # name -> the product you already have, so the preview can say which one matched
     existing_by_title = {}
@@ -3910,9 +4080,22 @@ def import_shopify_csv(request):
         'items': items[:300],
     }
 
+    summary.update(total_groups=total_groups, offset=offset, next_offset=next_offset)
     if dry_run:
+        # Keep the checked rows so the import can follow in batches without sending the file again.
+        if not stored and new_count:
+            summary['upload_id'] = _save_import(user, header, file_rows)
+            summary['batch_size'] = 200
         return Response({**summary, 'dry_run': True, 'file_format': file_format})
+    if stored and next_offset is None:
+        try:
+            os.remove(stored)
+        except OSError:
+            pass
     if not to_create:
+        if stored:  # a batch where everything already exists is fine; the next batch carries on
+            return Response({**summary, 'dry_run': False, 'file_format': file_format, 'created_count': 0, 'error_count': 0, 'errors': [],
+                             'message': 'Nothing new in this batch'})
         return Response({**summary, 'created_count': 0, 'error': 'Nothing to import: every product was skipped or already exists.'},
                         status=status.HTTP_400_BAD_REQUEST)
 
@@ -3942,6 +4125,10 @@ def import_shopify_csv(request):
                 logger.exception('Bulk import failed for %s', spec['title'])
 
     summary['items'] = items[:300]
+    if stored:  # one batch of a larger upload: report it, even if some rows failed
+        return Response({**summary, 'dry_run': False, 'file_format': file_format, 'created_count': created,
+                         'error_count': len(errors), 'errors': errors[:50],
+                         'message': f'Imported {created} product{"s" if created != 1 else ""}'})
     return Response({
         **summary,
         'dry_run': False, 'file_format': file_format,

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowDownCircle, ArrowUpCircle, Boxes, CheckCircle2, Download, Eye, EyeOff, Film,
   Layers, LayoutGrid, List, Package, Pencil, Search, SlidersHorizontal, Trash2, X, XCircle,
@@ -70,116 +70,203 @@ export const exportInventoryCsv = (rows) => {
   URL.revokeObjectURL(url);
 };
 
-// Search, filter, view and selection state for ProductsPanel. It lives in the
-// dashboard, not the panel, so it survives switching tabs or opening the product form.
-export const useProductList = (products) => {
+// Downloads the server's CSV of the products matching `params` (every match, not one page).
+export const downloadProductsExport = async (params = {}, fallbackName = 'products.csv') => {
+  try {
+    const res = await api.get('/ecommerce/products/export/', { params, responseType: 'blob', timeout: 120000 });
+    const name = (res.headers?.['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1] || fallbackName;
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    toast.error('Could not export. Please try again.');
+  }
+};
+
+const useDebounced = (value, ms = 300) => {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return debounced;
+};
+
+// One page of products from the server, plus the totals for the summary cards. Nothing is
+// fetched until `enabled`; after that the last page stays on screen while the next loads.
+const useServerProducts = ({ enabled, sellerId, params }) => {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [items, setItems] = useState([]);
+  const [count, setCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState(null);
+  const [pageKey, setPageKey] = useState(0);
+  const [statsKey, setStatsKey] = useState(0);
+  const known = useRef(new Map());
+  const filterKey = JSON.stringify(params);
+
+  // A new filter starts again from the first page.
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return; }
+    setPage(1);
+  }, [filterKey, pageSize]);
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let current = true;
+    setLoading(true);
+    const query = { ...params, page, page_size: pageSize };
+    if (sellerId) query.seller = sellerId;
+    api.get('/ecommerce/products/', { params: query })
+      .then(res => {
+        if (!current) return;
+        const rows = res.data.results || res.data;
+        rows.forEach(p => known.current.set(p.id, p));
+        setItems(rows);
+        setCount(res.data.count ?? rows.length);
+      })
+      .catch(err => {
+        if (!current) return;
+        // Asking for a page past the end (e.g. after deleting its last product): go back one.
+        if (err.response?.status === 404 && page > 1) setPage(p => p - 1);
+        else toast.error('Could not load products. Please try again.');
+      })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [enabled, sellerId, filterKey, page, pageSize, pageKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let current = true;
+    api.get('/ecommerce/products/catalog-stats/', { params: sellerId ? { seller: sellerId } : {} })
+      .then(res => { if (current) setStats(res.data); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [enabled, sellerId, statsKey]);
+
+  const reload = useCallback(() => { setPageKey(k => k + 1); setStatsKey(k => k + 1); }, []);
+  const refreshStats = useCallback(() => setStatsKey(k => k + 1), []);
+  const replaceItem = useCallback((updated) => {
+    known.current.set(updated.id, updated);
+    setItems(rows => rows.map(p => (p.id === updated.id ? { ...p, ...updated } : p)));
+  }, []);
+  const getProduct = useCallback((id) => known.current.get(id), []);
+
+  return {
+    items, count, loading, stats, page, setPage, pageSize, setPageSize,
+    pageCount: Math.max(1, Math.ceil(count / pageSize)),
+    reload, refreshStats, replaceItem, getProduct,
+    exportParams: sellerId ? { ...params, seller: sellerId } : params,
+  };
+};
+
+// Search, filter, view and selection state for ProductsPanel. It lives in the dashboard,
+// not the panel, so it survives switching tabs or opening the product form. The server
+// does the filtering and sends one page at a time, so any number of products works.
+export const useProductList = ({ enabled = true, sellerId = null } = {}) => {
   const [productSearch, setProductSearch] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
   const [productStatusFilter, setProductStatusFilter] = useState('all');
   const [vendorFilter, setVendorFilter] = useState('all');
   const [selectedProductIds, setSelectedProductIds] = useState([]);
-
-  const productCategories = useMemo(
-    () => Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort(),
-    [products]
-  );
-  const filteredProducts = useMemo(() => {
-    const q = productSearch.trim().toLowerCase();
-    return products.filter(p => {
-      if (q && ![p.name, p.id, p.category].some(v => String(v || '').toLowerCase().includes(q))) return false;
-      if (vendorFilter !== 'all' && String(p.vendor) !== vendorFilter) return false;
-      if (productCategoryFilter !== 'all' && p.category !== productCategoryFilter) return false;
-      if (productStatusFilter !== 'all') {
-        if (productStatusFilter === 'inactive') {
-          if (!(p.status === 'approved' && p.is_active === false)) return false;
-        } else if (productStatusFilter === 'approved') {
-          if (!(p.status === 'approved' && p.is_active !== false && Number(p.stock) > 0)) return false;
-        } else {
-          const outOfStock = p.status === 'approved' && Number(p.stock) <= 0;
-          const effectiveStatus = outOfStock ? 'out_of_stock' : p.status;
-          if (effectiveStatus !== productStatusFilter) return false;
-        }
-      }
-      return true;
-    });
-  }, [products, productSearch, productCategoryFilter, productStatusFilter, vendorFilter]);
   const [productViewMode, setProductViewMode] = useState('list');
   const [showProductFilters, setShowProductFilters] = useState(false);
+  const q = useDebounced(productSearch.trim());
+
+  const params = { ordering: '-id' };
+  if (q) params.q = q;
+  if (productCategoryFilter !== 'all') params.category = productCategoryFilter;
+  if (productStatusFilter !== 'all') params.list_status = productStatusFilter;
+  if (vendorFilter !== 'all') params.vendor = vendorFilter;
+  const server = useServerProducts({ enabled, sellerId, params });
 
   return {
+    ...server,
     productSearch, setProductSearch, productCategoryFilter, setProductCategoryFilter,
     productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter,
     selectedProductIds, setSelectedProductIds, productViewMode, setProductViewMode,
-    showProductFilters, setShowProductFilters, productCategories, filteredProducts,
+    showProductFilters, setShowProductFilters,
+    productCategories: server.stats?.categories || [],
+    filteredProducts: server.items,
   };
 };
 
+const INVENTORY_ORDERING = {
+  stock_asc: 'stock,id', stock_desc: '-stock,id', value_desc: '-stock_value,id', name_asc: 'name,id',
+};
+
 // Same for InventoryPanel.
-export const useInventoryList = (products) => {
+export const useInventoryList = ({ enabled = true, sellerId = null } = {}) => {
   const [inventorySearch, setInventorySearch] = useState('');
   const [inventoryStockFilter, setInventoryStockFilter] = useState('all');
   const [inventoryCategoryFilter, setInventoryCategoryFilter] = useState('all');
   const [inventorySort, setInventorySort] = useState('stock_asc');
+  const q = useDebounced(inventorySearch.trim());
 
-  const inventoryStats = useMemo(() => {
-    const totalUnits = products.reduce((sum, p) => sum + Math.max(0, Number(p.stock || 0)), 0);
-    const totalValue = products.reduce((sum, p) => sum + Math.max(0, Number(p.stock || 0)) * Number(p.discount_price || p.price || 0), 0);
-    const healthy = products.filter(p => Number(p.stock) >= 10).length;
-    const low = products.filter(p => Number(p.stock) > 0 && Number(p.stock) < 10).length;
-    const out = products.filter(p => Number(p.stock) <= 0).length;
-    return { totalUnits, totalValue, healthy, low, out };
-  }, [products]);
-
-  const filteredInventory = useMemo(() => {
-    const q = inventorySearch.trim().toLowerCase();
-    const list = products.filter((p) => {
-      const stk = Number(p.stock || 0);
-      if (inventoryStockFilter === 'in_stock' && stk < 10) return false;
-      if (inventoryStockFilter === 'low_stock' && !(stk > 0 && stk < 10)) return false;
-      if (inventoryStockFilter === 'out_of_stock' && stk > 0) return false;
-      if (inventoryCategoryFilter !== 'all' && p.category !== inventoryCategoryFilter) return false;
-      if (q) {
-        const hit =
-          String(p.name || '').toLowerCase().includes(q) ||
-          String(p.id || '').includes(q) ||
-          String(p.category || '').toLowerCase().includes(q);
-        if (!hit) return false;
-      }
-      return true;
-    });
-    return [...list].sort((a, b) => {
-      if (inventorySort === 'stock_desc') return Number(b.stock) - Number(a.stock);
-      if (inventorySort === 'value_desc') {
-        return (Number(b.stock) * Number(b.discount_price || b.price || 0)) - (Number(a.stock) * Number(a.discount_price || a.price || 0));
-      }
-      if (inventorySort === 'name_asc') return String(a.name || '').localeCompare(String(b.name || ''));
-      return Number(a.stock) - Number(b.stock);
-    });
-  }, [products, inventorySearch, inventoryStockFilter, inventoryCategoryFilter, inventorySort]);
-
-  const productCategories = useMemo(
-    () => Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort(),
-    [products]
-  );
+  const params = { ordering: INVENTORY_ORDERING[inventorySort] || INVENTORY_ORDERING.stock_asc };
+  if (q) params.q = q;
+  if (inventoryStockFilter !== 'all') params.stock_level = inventoryStockFilter;
+  if (inventoryCategoryFilter !== 'all') params.category = inventoryCategoryFilter;
+  const server = useServerProducts({ enabled, sellerId, params });
+  const s = server.stats;
 
   return {
+    ...server,
     inventorySearch, setInventorySearch, inventoryStockFilter, setInventoryStockFilter,
     inventoryCategoryFilter, setInventoryCategoryFilter, inventorySort, setInventorySort,
-    inventoryStats, filteredInventory, productCategories,
+    inventoryStats: {
+      totalUnits: s?.total_units || 0, totalValue: s?.total_value || 0, skus: s?.total || 0,
+      healthy: s?.healthy || 0, low: s?.low_stock || 0, out: s?.out_of_stock || 0,
+    },
+    filteredInventory: server.items,
+    productCategories: s?.categories || [],
   };
+};
+
+// "Showing 1–50 of 9,467" with page buttons, under a product table.
+const Pager = ({ list, noun = 'products' }) => {
+  const { page, setPage, pageCount, pageSize, setPageSize, count, loading } = list;
+  if (!count) return null;
+  const from = (page - 1) * pageSize + 1;
+  const to = Math.min(page * pageSize, count);
+  const btn = 'px-2.5 py-1 rounded-lg border border-slate-200 dark:border-gray-700 text-xs font-semibold text-slate-600 dark:text-gray-300 hover:bg-slate-50 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed';
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-100 dark:border-gray-700 text-xs text-slate-500 dark:text-gray-400">
+      <span>
+        Showing <b className="text-[#0C2538] dark:text-white">{from.toLocaleString('en-IN')}–{to.toLocaleString('en-IN')}</b> of{' '}
+        <b className="text-[#0C2538] dark:text-white">{count.toLocaleString('en-IN')}</b> {noun}
+        {loading && <span className="ml-2 inline-block w-3 h-3 align-middle border-2 border-slate-200 border-t-[#1B6B6B] rounded-full animate-spin" />}
+      </span>
+      <div className="flex items-center gap-1.5">
+        <select aria-label="Rows per page" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}
+          className="px-2 py-1 rounded-lg border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-xs font-semibold text-slate-600 dark:text-gray-300">
+          {[25, 50, 100].map(n => <option key={n} value={n}>{n} / page</option>)}
+        </select>
+        <button type="button" className={btn} disabled={page <= 1} onClick={() => setPage(1)} title="First page">«</button>
+        <button type="button" className={btn} disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+        <span className="px-1.5 font-semibold">Page {page.toLocaleString('en-IN')} of {pageCount.toLocaleString('en-IN')}</span>
+        <button type="button" className={btn} disabled={page >= pageCount} onClick={() => setPage(page + 1)}>Next</button>
+        <button type="button" className={btn} disabled={page >= pageCount} onClick={() => setPage(pageCount)} title="Last page">»</button>
+      </div>
+    </div>
+  );
 };
 
 // vendors, onMedia and onBulkEdit are optional: only the admin dashboard passes them.
 export const ProductsPanel = ({
-  products, loading, list, stats, onAdd, onEdit, onToggleActive, togglingActiveId, onDelete, deletingId,
-  onBulkDelete, vendors, onMedia, onBulkEdit, exportFilename,
+  list, stats, onAdd, onEdit, onToggleActive, togglingActiveId, onDelete, deletingId,
+  onBulkDelete, vendors, onMedia, onBulkEdit,
 }) => {
   const {
     productSearch, setProductSearch, productCategoryFilter, setProductCategoryFilter,
     productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter,
     selectedProductIds, setSelectedProductIds, productViewMode, setProductViewMode,
-    showProductFilters, setShowProductFilters, productCategories, filteredProducts,
+    showProductFilters, setShowProductFilters, productCategories, filteredProducts, loading,
   } = list;
+  const noProductsYet = list.stats?.total === 0;
 
   return (
       <div className="space-y-4">
@@ -205,7 +292,7 @@ export const ProductsPanel = ({
         {/* Main Products Table Card */}
         <div className="bg-white dark:bg-gray-800 rounded-2xl border border-slate-200/80 dark:border-gray-700 shadow-xs overflow-hidden">
           {/* Unified Toolbar Row (Search + Filter + Grid/List Toggle | Segmented Status Tabs) */}
-          {!loading && products.length > 0 && (
+          {!noProductsYet && (
             <div className="px-4 py-3 border-b border-slate-100 dark:border-gray-700 space-y-2.5">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
                 {/* Left controls */}
@@ -353,11 +440,11 @@ export const ProductsPanel = ({
             </div>
           )}
 
-          {loading ? (
+          {loading && filteredProducts.length === 0 ? (
             <div className="flex justify-center py-12">
               <div className="w-6 h-6 border-2 border-slate-200 border-t-[#1B6B6B] rounded-full animate-spin" />
             </div>
-          ) : products.length === 0 ? (
+          ) : noProductsYet ? (
             <div className="text-center py-14">
               <Package className="w-12 h-12 text-slate-300 dark:text-gray-600 mx-auto mb-3" />
               <p className="text-sm font-semibold text-[#0C2538] dark:text-white">You haven't listed any products yet</p>
@@ -373,7 +460,7 @@ export const ProductsPanel = ({
             </div>
           ) : productViewMode === 'grid' ? (
             /* Grid View */
-            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+            <div className={`p-4 grid transition-opacity ${loading ? 'opacity-50' : ''} grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5`}>
               {filteredProducts.map(p => {
                 const outOfStock = p.status === 'approved' && Number(p.stock) <= 0;
                 const meta = productStatusMeta(p);
@@ -447,7 +534,7 @@ export const ProductsPanel = ({
             </div>
           ) : (
             /* List / Table View (matching reference) */
-            <div>
+            <div className={`transition-opacity ${loading ? 'opacity-50' : ''}`}>
               <div className="hidden sm:flex items-center gap-3 px-5 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400 bg-slate-50/70 dark:bg-gray-900/40 border-b border-slate-100 dark:border-gray-700">
                 <span className="w-4 shrink-0">
                   <input
@@ -562,6 +649,7 @@ export const ProductsPanel = ({
               </div>
             </div>
           )}
+          <Pager list={list} />
         </div>
 
         {/* Floating Bottom Bulk-Action Pill Bar (matching reference) */}
@@ -572,7 +660,7 @@ export const ProductsPanel = ({
             </span>
             <button
               type="button"
-              onClick={() => exportProductsCsv(products.filter(p => selectedProductIds.includes(p.id)), exportFilename)}
+              onClick={() => downloadProductsExport({ ...list.exportParams, ids: selectedProductIds.join(',') }, 'selected-products.csv')}
               className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 hover:bg-slate-200/80 dark:hover:bg-gray-600 transition-colors"
             >
               <Download className="w-3.5 h-3.5" /> Export
@@ -581,7 +669,7 @@ export const ProductsPanel = ({
               <button
                 type="button"
                 onClick={() => {
-                  const target = products.find(p => p.id === selectedProductIds[0]);
+                  const target = list.getProduct(selectedProductIds[0]);
                   if (target) onEdit(target);
                 }}
                 className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 hover:bg-slate-200/80 dark:hover:bg-gray-600 transition-colors"
@@ -621,12 +709,13 @@ export const ProductsPanel = ({
 
 // onStockChanged receives the updated product. onManageVariants is optional: when given,
 // products with variants are restocked there instead of at product level.
-export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged, onManageVariants }) => {
+export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }) => {
   const {
     inventorySearch, setInventorySearch, inventoryStockFilter, setInventoryStockFilter,
     inventoryCategoryFilter, setInventoryCategoryFilter, inventorySort, setInventorySort,
-    inventoryStats, filteredInventory, productCategories,
+    inventoryStats, filteredInventory, productCategories, loading,
   } = list;
+  const noProductsYet = list.stats?.total === 0;
   const [stockProductId, setStockProductId] = useState(null);
   const [stockQty, setStockQty] = useState('1');
   const [stockExact, setStockExact] = useState('');
@@ -652,7 +741,9 @@ export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged,
     setStockSubmitting(true);
     api.post(`/ecommerce/products/${product.id}/adjust-stock/`, { delta })
       .then(res => {
-        onStockChanged(res.data);
+        list.replaceItem(res.data);
+        list.refreshStats();
+        onStockChanged?.(res.data);
         setStockExact(String(res.data.stock));
         toast.success(delta > 0 ? `Added ${delta} to stock` : `Removed ${-delta} from stock`);
       })
@@ -679,13 +770,13 @@ export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged,
                 value: inventoryStats.totalUnits.toLocaleString('en-IN'),
                 subLeft: `Value ₹${Math.round(inventoryStats.totalValue).toLocaleString('en-IN')}`,
                 subLeftColor: 'text-[#1B6B6B] dark:text-teal-400',
-                subRight: `${products.length} SKUs`,
+                subRight: `${inventoryStats.skus.toLocaleString('en-IN')} SKUs`,
                 targetFilter: 'all',
                 icon: Boxes,
               },
               {
                 label: 'IN STOCK (10+)',
-                value: inventoryStats.healthy,
+                value: inventoryStats.healthy.toLocaleString('en-IN'),
                 subLeft: 'Healthy stock',
                 subLeftColor: 'text-emerald-600 dark:text-emerald-400',
                 subRight: 'Ready to ship',
@@ -694,7 +785,7 @@ export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged,
               },
               {
                 label: 'LOW STOCK (1–9)',
-                value: inventoryStats.low,
+                value: inventoryStats.low.toLocaleString('en-IN'),
                 subLeft: 'Needs restock soon',
                 subLeftColor: 'text-amber-600 dark:text-amber-400',
                 subRight: 'Alert',
@@ -703,7 +794,7 @@ export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged,
               },
               {
                 label: 'OUT OF STOCK',
-                value: inventoryStats.out,
+                value: inventoryStats.out.toLocaleString('en-IN'),
                 subLeft: 'Unavailable to buy',
                 subLeftColor: 'text-rose-600 dark:text-rose-400',
                 subRight: 'Urgent',
@@ -737,7 +828,7 @@ export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged,
           {/* Main Inventory Table Card */}
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-slate-200/80 dark:border-gray-700 shadow-xs overflow-hidden">
             {/* Toolbar: Search, Category, Sort, Export + Segmented Tabs */}
-            {!loading && products.length > 0 && (
+            {!noProductsYet && (
               <div className="px-4 py-3 border-b border-slate-100 dark:border-gray-700 space-y-2.5">
                 <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -783,8 +874,8 @@ export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged,
 
                     <button
                       type="button"
-                      onClick={() => exportInventoryCsv(filteredInventory)}
-                      disabled={!filteredInventory.length}
+                      onClick={() => downloadProductsExport({ ...list.exportParams, kind: 'inventory' }, 'inventory.csv')}
+                      disabled={!list.count}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 text-[#0C2538] dark:text-gray-200 hover:bg-slate-200/80 dark:hover:bg-gray-600 text-xs font-bold transition-colors disabled:opacity-50"
                     >
                       <Download className="w-3.5 h-3.5" /> Export CSV
@@ -817,11 +908,11 @@ export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged,
               </div>
             )}
 
-            {loading ? (
+            {loading && filteredInventory.length === 0 ? (
               <div className="flex justify-center py-12">
                 <div className="w-6 h-6 border-2 border-slate-200 border-t-[#1B6B6B] rounded-full animate-spin" />
               </div>
-            ) : products.length === 0 ? (
+            ) : noProductsYet ? (
               <div className="text-center py-14">
                 <Boxes className="w-12 h-12 text-slate-300 dark:text-gray-600 mx-auto mb-3" />
                 <p className="text-sm font-semibold text-[#0C2538] dark:text-white">You haven't listed any products yet</p>
@@ -842,7 +933,7 @@ export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged,
                 </button>
               </div>
             ) : (
-              <div>
+              <div className={`transition-opacity ${loading ? 'opacity-50' : ''}`}>
                 <div className="hidden md:grid md:grid-cols-12 items-center gap-3 px-5 py-2.5 text-[10.5px] font-bold text-slate-400 dark:text-gray-500 uppercase tracking-wider bg-slate-50/70 dark:bg-gray-900/40 border-b border-slate-100 dark:border-gray-700">
                   <span className="col-span-4">Product</span>
                   <span className="col-span-2 text-right">Stock Value</span>
@@ -957,12 +1048,13 @@ export const InventoryPanel = ({ products, loading, list, onAdd, onStockChanged,
                 </div>
               </div>
             )}
+            <Pager list={list} />
           </div>
         </div>
 
         {/* Update Stock Modal — Redesigned for clarity & fast seller operations */}
         {stockProductId && (() => {
-          const product = products.find(p => p.id === stockProductId);
+          const product = filteredInventory.find(p => p.id === stockProductId);
           if (!product) return null;
           const currentStk = Number(product.stock || 0);
           const deltaNum = Math.max(0, Number(stockQty) || 0);

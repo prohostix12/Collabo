@@ -17,8 +17,9 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../../contexts/AuthContext';
 import StoreBuilder from './StoreBuilder';
 import VariantManagerModal from './VariantManagerModal';
-import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, exportProductsCsv } from './ProductPanels';
+import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, downloadProductsExport } from './ProductPanels';
 import { CategoryOptions } from '../Ecommerce/categoryTree';
+import { importInBatches } from '../../services/bulkImport';
 import ColorSwatchPicker from './ColorSwatchPicker';
 
 const emptyForm = {
@@ -97,9 +98,10 @@ const SellerDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [categories, setCategories] = useState([]);
   const [togglingActiveId, setTogglingActiveId] = useState(null);
-  const productList = useProductList(products);
-  const inventoryList = useInventoryList(products);
-  const { selectedProductIds, setSelectedProductIds, productCategories } = productList;
+  const productCategories = useMemo(
+    () => Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort(),
+    [products]
+  );
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [variantManagerProduct, setVariantManagerProduct] = useState(null);
@@ -126,6 +128,12 @@ const SellerDashboard = () => {
     return SELLER_TABS.includes(seg) ? seg : 'overview';
   };
   const [activeTab, setActiveTabState] = useState(() => getTabFromPath(location.pathname));
+  // The Products and Inventory pages ask the server for one page at a time, so every
+  // product is reachable however many there are.
+  const productList = useProductList({ enabled: activeTab === 'products' && !!user?.id, sellerId: user?.id });
+  const inventoryList = useInventoryList({ enabled: activeTab === 'inventory' && !!user?.id, sellerId: user?.id });
+  const { selectedProductIds, setSelectedProductIds } = productList;
+  const reloadProductLists = useCallback(() => { productList.reload(); inventoryList.reload(); }, [productList.reload, inventoryList.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const setActiveTab = useCallback((tab) => {
     setActiveTabState(tab);
     const targetPath = tab === 'overview' ? '/dashboard' : `/dashboard/${tab}`;
@@ -176,6 +184,7 @@ const SellerDashboard = () => {
   const [bulkPreview, setBulkPreview] = useState(null);
   const [bulkFilter, setBulkFilter] = useState('all');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState(null);
 
   const closeBulk = () => { setShowBulk(false); setBulkFile(null); setBulkPreview(null); setBulkFilter('all'); setBulkBusy(false); };
 
@@ -195,11 +204,32 @@ const SellerDashboard = () => {
 
   const sendBulk = async (dryRun) => {
     if (!bulkFile) { toast.error('Choose a file first'); return; }
+    const stock = bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0));
+    // A previewed file is imported in batches, with progress, so big files don't time out.
+    if (!dryRun && bulkPreview?.upload_id) {
+      setBulkBusy(true);
+      setBulkProgress({ done: 0, total: bulkPreview.total_groups || bulkPreview.new_count, created: 0 });
+      try {
+        const r = await importInBatches({ preview: bulkPreview, defaultStock: stock, onProgress: setBulkProgress });
+        const msg = `Imported ${r.created.toLocaleString('en-IN')} product${r.created === 1 ? '' : 's'}${r.errors.length ? ` (${r.errors.length} could not be saved)` : ''}`;
+        (r.errors.length ? toast.error : toast.success)(msg + (r.created ? ' (waiting for admin approval)' : ''));
+        fetchProducts();
+        closeBulk();
+      } catch (err) {
+        const done = err.partial?.created || 0;
+        toast.error(`${err.response?.data?.error || 'The import stopped'}. ${done.toLocaleString('en-IN')} products were imported; upload the same file again to add the rest (products already added are skipped).`, { duration: 8000 });
+        fetchProducts();
+      } finally {
+        setBulkBusy(false);
+        setBulkProgress(null);
+      }
+      return;
+    }
     setBulkBusy(true);
     try {
       const body = new FormData();
       body.append('file', bulkFile);
-      body.append('default_stock', bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0)));
+      body.append('default_stock', stock);
       if (dryRun) body.append('dry_run', 'true');
       const res = await api.post('/ecommerce/products/import-csv/', body, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
       if (dryRun) {
@@ -226,10 +256,11 @@ const SellerDashboard = () => {
       .then(res => {
         const data = res.data.results || res.data;
         setProducts(Array.isArray(data) ? data : []);
+        reloadProductLists();
       })
       .catch(() => setProducts([]))
       .finally(() => setLoading(false));
-  }, [user?.id]);
+  }, [user?.id, reloadProductLists]);
 
   useEffect(() => { fetchProducts(); }, [fetchProducts]);
 
@@ -1554,7 +1585,7 @@ const SellerDashboard = () => {
               {activeTab === 'products' && (
                 <>
                   <button
-                    onClick={() => exportProductsCsv(products)}
+                    onClick={() => downloadProductsExport({ seller: user?.id }, 'my-products.csv')}
                     className="flex items-center justify-center gap-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" /> Export
@@ -2372,12 +2403,10 @@ const SellerDashboard = () => {
 
       {activeTab === 'inventory' && (
         <InventoryPanel
-          products={products}
-          loading={loading}
           list={inventoryList}
           onAdd={openAddForm}
           onStockChanged={(updated) => {
-            setProducts(prev => prev.map(p => p.id === updated.id ? updated : p));
+            setProducts(prev => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
             if (analytics) fetchAnalytics();
           }}
         />
@@ -3514,14 +3543,12 @@ const SellerDashboard = () => {
       {/* Products list — redesigned to match reference */}
       {activeTab === 'products' && (
         <ProductsPanel
-          products={products}
-          loading={loading}
           list={productList}
           stats={[
             {
               label: 'TOTAL PRODUCTS',
-              value: counts.all.toLocaleString('en-IN'),
-              subLeft: `${counts.approved} live`,
+              value: (productList.stats?.total ?? counts.all).toLocaleString('en-IN'),
+              subLeft: `${(productList.stats?.approved ?? counts.approved).toLocaleString('en-IN')} live`,
               subLeftColor: 'text-emerald-600 dark:text-emerald-400',
               subRight: 'Active catalog',
               icon: Package,
@@ -3545,7 +3572,7 @@ const SellerDashboard = () => {
             {
               label: 'CUSTOMERS',
               value: productTabStats.customers.toLocaleString('en-IN'),
-              subLeft: `${overviewMetrics.inStock} in stock`,
+              subLeft: `${(productList.stats?.healthy ?? overviewMetrics.inStock).toLocaleString('en-IN')} in stock`,
               subLeftColor: 'text-slate-500 dark:text-slate-400',
               subRight: 'Unique buyers',
               icon: User,
@@ -3655,7 +3682,7 @@ const SellerDashboard = () => {
                 <button onClick={closeBulk} className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 font-semibold text-gray-600 dark:text-gray-300">Cancel</button>
                 {bulkPreview && bulkPreview.dry_run && bulkPreview.new_count > 0 ? (
                   <button disabled={bulkBusy} onClick={() => sendBulk(false)} className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-semibold disabled:opacity-50">
-                    {bulkBusy ? 'Importing...' : `Import ${bulkPreview.new_count} product${bulkPreview.new_count === 1 ? '' : 's'}`}
+                    {bulkBusy ? (bulkProgress ? `Importing ${bulkProgress.done.toLocaleString('en-IN')} / ${bulkProgress.total.toLocaleString('en-IN')}…` : 'Importing...') : `Import ${bulkPreview.new_count.toLocaleString('en-IN')} product${bulkPreview.new_count === 1 ? '' : 's'}`}
                   </button>
                 ) : (
                   <button disabled={bulkBusy || !bulkFile} onClick={() => sendBulk(true)} className="px-4 py-2.5 rounded-xl bg-gray-900 hover:bg-black text-white font-semibold disabled:opacity-50">
