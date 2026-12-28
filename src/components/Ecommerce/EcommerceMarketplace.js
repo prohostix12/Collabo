@@ -36,7 +36,8 @@ import { useStorefrontListing } from './useStorefrontListing';
 import ProductDescription, { SECTION_TITLE } from './ProductDescription';
 import { customerSpecs } from './productSpecs';
 import ProductImageZoom from './ProductImageZoom';
-import { SPOTLIGHT_CARDS, jewelleryCategoryOf, pickSpotlight, spotlightWindow } from './spotlight';
+import { SPOTLIGHT_CARDS, KIDS_CARDS, jewelleryCategoryOf, kidsCategoryOf, isJewelleryPiece, isToy, spotlightWindow } from './spotlight';
+import { useCategoryShowcase } from './useCategoryShowcase';
 import { importInBatches } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
 
@@ -609,33 +610,66 @@ const KoreKartSection = ({ allProducts, setSelectedProduct, setCurrentView, setF
   );
 };
 
+// "Best Toys for Your Little Ones": toys from the main category that "Kids" now sits under.
+const KidsShowcaseBanner = ({ allProducts, categoryMainOf, setSelectedProduct, setCurrentView, setFilterCategory }) => {
+  const category = kidsCategoryOf(categoryMainOf);
+  const toys = useCategoryShowcase({
+    category, categoryMainOf, allProducts, keep: isToy, min: KIDS_CARDS, format: formatCatalogProduct,
+  });
+  const kidsProducts = toys.slice(0, KIDS_CARDS);
+  if (kidsProducts.length === 0) return null;
+  return (
+    <div className="w-full rounded-2xl overflow-hidden bg-gradient-to-r from-pink-500 via-pink-400 to-rose-400 shadow-lg">
+      <div className="flex flex-col lg:flex-row">
+        {/* Left side - Text content */}
+        <div className="lg:w-[35%] p-6 sm:p-8 lg:p-10 flex flex-col justify-center relative overflow-hidden">
+          <div className="absolute -top-10 -left-10 w-40 h-40 bg-pink-300/30 rounded-full blur-2xl" />
+          <div className="absolute -bottom-10 -right-10 w-32 h-32 bg-rose-300/30 rounded-full blur-2xl" />
+          <div className="relative z-10">
+            <span className="inline-block bg-white/20 backdrop-blur-sm text-white text-[10px] font-black tracking-widest uppercase px-3 py-1 rounded-full mb-3">Kids Special</span>
+            <h3 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white leading-tight mb-2">Best Toys<br/>for Your<br/>Little Ones</h3>
+            <p className="text-white/80 text-sm sm:text-base mb-5">Fun, safe & educational picks your little ones will love</p>
+            <button
+              onClick={() => { setFilterCategory(category); setCurrentView('listing'); }}
+              className="bg-white text-pink-600 font-black text-xs sm:text-sm px-6 py-3 rounded-xl hover:bg-pink-50 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5 uppercase tracking-wider">
+              Explore Kids Store →
+            </button>
+          </div>
+        </div>
+        {/* Right side - Product grid */}
+        <div className="lg:w-[65%] p-4 sm:p-6 flex items-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full">
+            {kidsProducts.map((product) => (
+              <button
+                key={product.id}
+                onClick={() => { setSelectedProduct(product); setCurrentView('details'); }}
+                className="bg-white rounded-xl p-3 flex flex-col items-center text-center group hover:shadow-lg transition-all hover:-translate-y-1 cursor-pointer"
+              >
+                <div className="w-full aspect-square rounded-lg overflow-hidden bg-pink-50 mb-2">
+                  <img loading="lazy" src={product.image} alt={product.name} className="w-full h-full object-contain group-hover:scale-110 transition-transform duration-300 p-1" />
+                </div>
+                <p className="text-[11px] sm:text-xs font-bold text-slate-800 line-clamp-2 leading-tight mb-1">{product.name}</p>
+                <div className="flex items-center gap-1.5 mt-auto">
+                  <span className="text-sm font-black text-pink-600">₹{Number(product.discount_price || product.price).toLocaleString('en-IN')}</span>
+                  {Number(product.discount_price) > 0 && Number(product.price) > Number(product.discount_price) && (
+                    <span className="text-[10px] text-slate-400 line-through">₹{Number(product.price).toLocaleString('en-IN')}</span>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const JewellerySpotlightBanner = ({ allProducts, categoryMainOf, setSelectedProduct, setCurrentView, setFilterCategory }) => {
-  // Wait for the category list, so we never look up a stale category name first
-  const treeReady = !!categoryMainOf && Object.keys(categoryMainOf).length > 0;
   const category = jewelleryCategoryOf(categoryMainOf);
-  const [fetched, setFetched] = useState(null);
   const [startIndex, setStartIndex] = useState(0);
-
-  // Ask the server for this category (its subcategories included) — the home page only
-  // holds the first 1,000 products, which may include few or no jewellery items.
-  useEffect(() => {
-    if (!treeReady) return undefined;
-    let cancelled = false;
-    // Newest first: uploads come in alphabetical batches, so the oldest are one long run of
-    // organisers and stands; the newest 60 give a varied set to pick from.
-    api.get('/ecommerce/products/', { params: { category, page_size: 60, ordering: '-created_at', in_stock: 'true' } })
-      .then(res => { if (!cancelled) setFetched((res.data.results || res.data || []).map(formatCatalogProduct)); })
-      .catch(() => { if (!cancelled) setFetched(null); });
-    return () => { cancelled = true; };
-  }, [category, treeReady]);
-
-  // Shuffled once when the server's list arrives, so the cards don't jump when other
-  // parts of the page update; the page's own products are only a fallback.
-  const fromServer = useMemo(() => (fetched && fetched.length ? pickSpotlight(fetched) : null), [fetched]);
-  const fromPage = useMemo(() => (
-    fromServer || !treeReady ? [] : pickSpotlight(allProducts.filter(p => inCategory(categoryMainOf, p.category, category)))
-  ), [fromServer, treeReady, allProducts, categoryMainOf, category]);
-  const jewelleryProducts = !treeReady ? [] : (fromServer || fromPage);
+  const jewelleryProducts = useCategoryShowcase({
+    category, categoryMainOf, allProducts, keep: isJewelleryPiece, min: SPOTLIGHT_CARDS, format: formatCatalogProduct,
+  });
 
   // Rotate only when there are more products than cards, so a card never repeats.
   useEffect(() => {
@@ -4036,52 +4070,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
 
             {/* Kids Category Highlight Banner */}
-            {(() => {
-              const kidsProducts = allProducts.filter(p => p.category === 'Kids').slice(0, 4);
-              if (kidsProducts.length === 0) return null;
-              return (
-                <div className="w-full rounded-2xl overflow-hidden bg-gradient-to-r from-pink-500 via-pink-400 to-rose-400 shadow-lg">
-                  <div className="flex flex-col lg:flex-row">
-                    {/* Left side - Text content */}
-                    <div className="lg:w-[35%] p-6 sm:p-8 lg:p-10 flex flex-col justify-center relative overflow-hidden">
-                      <div className="absolute -top-10 -left-10 w-40 h-40 bg-pink-300/30 rounded-full blur-2xl" />
-                      <div className="absolute -bottom-10 -right-10 w-32 h-32 bg-rose-300/30 rounded-full blur-2xl" />
-                      <div className="relative z-10">
-                        <span className="inline-block bg-white/20 backdrop-blur-sm text-white text-[10px] font-black tracking-widest uppercase px-3 py-1 rounded-full mb-3">Kids Special</span>
-                        <h3 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white leading-tight mb-2">Best Toys<br/>for Your<br/>Little Ones</h3>
-                        <p className="text-white/80 text-sm sm:text-base mb-5">Fun, safe & educational picks your little ones will love</p>
-                        <button
-                          onClick={() => { setFilterCategory('Kids'); setCurrentView('listing'); }}
-                          className="bg-white text-pink-600 font-black text-xs sm:text-sm px-6 py-3 rounded-xl hover:bg-pink-50 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5 uppercase tracking-wider">
-                          Explore Kids Store →
-                        </button>
-                      </div>
-                    </div>
-                    {/* Right side - Product grid */}
-                    <div className="lg:w-[65%] p-4 sm:p-6">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        {kidsProducts.map((product) => (
-                          <button
-                            key={product.id}
-                            onClick={() => { setSelectedProduct(product); setCurrentView('details'); }}
-                            className="bg-white rounded-xl p-3 flex flex-col items-center text-center group hover:shadow-lg transition-all hover:-translate-y-1 cursor-pointer"
-                          >
-                            <div className="w-full aspect-square rounded-lg overflow-hidden bg-pink-50 mb-2">
-                              <img loading="lazy" src={product.image} alt={product.name} className="w-full h-full object-contain group-hover:scale-110 transition-transform duration-300 p-1" />
-                            </div>
-                            <p className="text-[11px] sm:text-xs font-bold text-slate-800 line-clamp-2 leading-tight mb-1">{product.name}</p>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-sm font-black text-pink-600">₹{product.discount_price || product.price}</span>
-                              {product.discount_price && <span className="text-[10px] text-slate-400 line-through">₹{product.price}</span>}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
+            <KidsShowcaseBanner
+              allProducts={allProducts}
+              categoryMainOf={categoryMainOf}
+              setSelectedProduct={setSelectedProduct}
+              setCurrentView={setCurrentView}
+              setFilterCategory={setFilterCategory}
+            />
 
             {/* KoreKart Category Highlight Banner */}
             <KoreKartSection

@@ -1,4 +1,4 @@
-import { jewelleryCategoryOf, pickSpotlight, spotlightWindow } from '../spotlight';
+import { jewelleryCategoryOf, kidsCategoryOf, isToy, pickSpotlight, spotlightWindow, KIDS_CARDS } from '../spotlight';
 
 describe('jewelleryCategoryOf', () => {
   it('uses the main category that Jewellery sits under', () => {
@@ -63,5 +63,25 @@ describe('pickSpotlight', () => {
     const picked = pickSpotlight(list, () => 0);
     expect(picked.map(p => p.id).sort()).toEqual([1, 2, 3]);
     expect(picked.map(p => p.id)).not.toEqual([1, 2, 3]);
+  });
+});
+
+describe('kids banner', () => {
+  it('uses the main category that Kids sits under', () => {
+    const mainOf = { 'Toys, Games & Baby': 'Toys, Games & Baby', Kids: 'Toys, Games & Baby', Jewellery: 'Jewellery & Watches' };
+    expect(kidsCategoryOf(mainOf)).toBe('Toys, Games & Baby');
+    expect(kidsCategoryOf({ 'Toys, Games & Baby': 'Toys, Games & Baby' })).toBe('Toys, Games & Baby');
+    expect(kidsCategoryOf({})).toBe('Kids');
+  });
+
+  it('features toys, not baby-care items, school bags or a laser pointer', () => {
+    const names = [
+      'Stainless Steel Baby Feeding Bottle', 'Silicone Baby Teether', 'Whale Spray Sippy Cup',
+      'Lightweight Kids School Backpack', 'Laser Pointer Pen – High-Power Green Beam',
+      'Wooden Race Track', 'Solar System Floor Puzzle', 'Remote Control Racing Car Toy', 'Play Dough Set for Kids',
+    ];
+    const list = names.map((name, i) => ({ id: i + 1, name }));
+    const picked = pickSpotlight(list, () => 0.999999, isToy, KIDS_CARDS).map(p => p.name);
+    expect(picked).toEqual(['Wooden Race Track', 'Solar System Floor Puzzle', 'Remote Control Racing Car Toy', 'Play Dough Set for Kids']);
   });
 });
