@@ -83,3 +83,15 @@ test('a heading right after a full stop, and numbered Q1/Q2 questions', () => {
     { type: 'faq', items: [{ q: 'What age?', a: '3 to 6 years.' }, { q: 'What material?', a: 'Wood.' }] },
   ]);
 });
+
+test('"Name :-" markers become headings', () => {
+  expect(parseDescription('Colour may vary.Key Features :-\n• Compact 220ml\n• Screw cap. Ideal For :-\n• Travel\nKeywords :-mini bottle, water bottle')).toEqual([
+    { type: 'paragraph', text: 'Colour may vary.' },
+    { type: 'heading', text: 'Key Features' },
+    { type: 'list', items: [{ label: '', text: 'Compact 220ml' }, { label: '', text: 'Screw cap.' }] },
+    { type: 'heading', text: 'Ideal For' },
+    { type: 'list', items: [{ label: '', text: 'Travel' }] },
+    { type: 'heading', text: 'Keywords' },
+    { type: 'paragraph', text: 'mini bottle, water bottle' },
+  ]);
+});

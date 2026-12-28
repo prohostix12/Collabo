@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 
 // Product descriptions arrive as plain text (often from supplier imports) with line breaks,
 // "•" bullets, "Label | value" measurement rows and "Q: ... A: ..." lines. This turns that
-// text into headings, lists, a small table and Q&A pairs. Anything it doesn't recognise
-// stays a normal paragraph, so no text is ever dropped.
+// text into headings, lists, a small table and Q&A pairs, always shown in full. Anything it
+// doesn't recognise stays a normal paragraph, so no text is ever dropped.
 
 const HEADINGS = [
   'key features', 'key benefits', 'features', 'product highlights', 'highlights', 'product details',
@@ -26,7 +26,12 @@ const INLINE_HEADINGS = [
 const anyCase = (pattern) => pattern.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
 const INLINE_HEADING = new RegExp(`([.!?])\\s*(${INLINE_HEADINGS.map(anyCase).join('|')})\\s+(?=[A-Z])`, 'g');
 const INLINE_QA = /([.!?])\s*(Q\d{0,2}\s*:\s)/g;
-const splitRunOns = (text) => text.replace(INLINE_HEADING, '$1\n$2\n').replace(INLINE_QA, '$1\n$2');
+// "Key Features :-", "Ideal For :-": a short name followed by ":-" is always a heading.
+const DASH_HEADING = /\s*([A-Z][A-Za-z&'/ ]{1,40}?)\s*:-\s*/g;
+const splitRunOns = (text) => text
+  .replace(DASH_HEADING, '\n$1:\n')
+  .replace(INLINE_HEADING, '$1\n$2\n')
+  .replace(INLINE_QA, '$1\n$2');
 
 const splitLabel = (text) => {
   // "Effortless Lifting: Our leverage system..." -> label "Effortless Lifting"
@@ -49,6 +54,7 @@ export const parseDescription = (raw) => {
     const qa = line.match(QA);
     if (qa) { push('faq', { q: qa[1].replace(/[:\s]+$/, ''), a: qa[2] }); return; }
     if (BULLET.test(line)) { push('list', splitLabel(line.replace(BULLET, ''))); return; }
+    if (line.length <= 41 && line.endsWith(':') && !line.includes(' | ')) { push('heading', line.slice(0, -1).trim()); return; }
     if (line.includes(' | ')) {
       let [key, ...rest] = line.split(' | ');
       // "Product Dimensions Length | 35 cm": a heading glued to the first row
@@ -122,29 +128,15 @@ const Block = ({ block }) => {
   }
 };
 
-const LONG = 900; // characters; longer descriptions start folded
-
 export const ProductDescription = ({ text }) => {
-  const [open, setOpen] = useState(false);
   const blocks = parseDescription(text);
   if (!blocks.length) return null;
-  const long = String(text).length > LONG;
   return (
     <section aria-label="Product description" className="space-y-2">
       <h3 className="text-sm font-black text-slate-900 dark:text-white">Product description</h3>
-      <div className="relative">
-        <div className={`space-y-3.5 text-[13.5px] leading-[1.7] text-slate-600 dark:text-slate-300 text-left ${long && !open ? 'max-h-[340px] overflow-hidden' : ''}`}>
-          {blocks.map((b, i) => <Block key={i} block={b} />)}
-        </div>
-        {long && !open && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-white dark:from-slate-950 to-transparent" />
-        )}
+      <div className="space-y-3.5 text-[13.5px] leading-[1.7] text-slate-600 dark:text-slate-300 text-left">
+        {blocks.map((b, i) => <Block key={i} block={b} />)}
       </div>
-      {long && (
-        <button type="button" onClick={() => setOpen(o => !o)} className="text-xs font-bold text-orange-600 hover:text-orange-700">
-          {open ? 'Show less' : 'Read more'}
-        </button>
-      )}
     </section>
   );
 };

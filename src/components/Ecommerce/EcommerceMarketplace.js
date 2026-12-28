@@ -5272,9 +5272,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         <h4 className="font-black text-sm text-slate-400 uppercase tracking-widest">Specifications</h4>
                         <div className="grid grid-cols-2 gap-4 text-base">
                           {specs.map((spec, idx) => (
-                            <div key={idx} className="flex flex-col gap-1 border-b border-slate-100 dark:border-slate-800 pb-2">
+                            <div key={idx} className="min-w-0 flex flex-col gap-1 border-b border-slate-100 dark:border-slate-800 pb-2">
                               <span className="text-slate-400 font-bold">{spec.name || spec.key}</span>
-                              <span className="font-extrabold text-lg text-slate-800 dark:text-slate-200">{spec.value}</span>
+                              <span className="font-extrabold text-lg text-slate-800 dark:text-slate-200 [overflow-wrap:anywhere]">{spec.value}</span>
                             </div>
                           ))}
                         </div>
