@@ -67,6 +67,10 @@ class StoreSettings {
     this.dealsTimerHours = 4,
     this.weeklyDealsCycleAnchor,
     this.weeklyDealsTimerHours = 24,
+    this.referralFirstOrderRate = 20,
+    this.referralOrderRate = 10,
+    this.referralOwnFirstOrderRate = 10,
+    this.referralMinOrder = 500,
   });
 
   factory StoreSettings.fromJson(Map<String, dynamic> j) => StoreSettings(
@@ -93,6 +97,10 @@ class StoreSettings {
         dealsTimerHours: asInt(j['deals_timer_hours'], 4),
         weeklyDealsCycleAnchor: asDate(j['weekly_deals_cycle_anchor']),
         weeklyDealsTimerHours: asInt(j['weekly_deals_timer_hours'], 24),
+        referralFirstOrderRate: asDouble(j['referral_points_first_order_rate'], 20),
+        referralOrderRate: asDouble(j['referral_points_rate'], 10),
+        referralOwnFirstOrderRate: asDouble(j['referral_points_own_first_order_rate'], 10),
+        referralMinOrder: asDouble(j['referral_points_min_order'], 500),
       );
 
   static const fallback = StoreSettings(
@@ -138,6 +146,12 @@ class StoreSettings {
   final int dealsTimerHours;
   final DateTime? weeklyDealsCycleAnchor;
   final int weeklyDealsTimerHours;
+
+  /// Referral points rules (percent of order value; orders must be above [referralMinOrder]).
+  final double referralFirstOrderRate;
+  final double referralOrderRate;
+  final double referralOwnFirstOrderRate;
+  final double referralMinOrder;
 
   Coupon? findCoupon(String code) {
     final upper = code.trim().toUpperCase();

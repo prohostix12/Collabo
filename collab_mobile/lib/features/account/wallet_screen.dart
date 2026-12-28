@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -8,6 +9,7 @@ import '../../shared/widgets/shimmer.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../core/providers.dart';
 import '../auth/auth_controller.dart';
+import '../catalog/catalog_providers.dart';
 import 'account_providers.dart';
 
 class WalletScreen extends ConsumerWidget {
@@ -23,6 +25,7 @@ class WalletScreen extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () async {
           await ref.read(authControllerProvider.notifier).refreshProfile();
+          ref.invalidate(referralPointsProvider);
           return ref.refresh(walletProvider.future);
         },
         child: wallet.when(
@@ -59,6 +62,8 @@ class WalletScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 16),
+              const _ReferralPointsCard(),
               const SizedBox(height: 20),
               Text('Transactions', style: context.text.titleMedium),
               const SizedBox(height: 8),
@@ -83,6 +88,103 @@ class WalletScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final _pointsFormat = NumberFormat('#,##,##0.00', 'en_IN');
+String _fmtPoints(double v) => _pointsFormat.format(v);
+String _pct(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+/// Referral points for the current round: a score for gifts, separate from the wallet cash.
+class _ReferralPointsCard extends ConsumerWidget {
+  const _ReferralPointsCard();
+
+  static const _gold = Color(0xFFF5A623);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final points = ref.watch(referralPointsProvider);
+    final rules = ref.watch(storeSettingsProvider).value;
+    return points.when(
+      loading: () => const Shimmer(child: Skeleton(height: 120, radius: 16)),
+      error: (e, _) => Card(
+        child: ListTile(
+          leading: const Icon(Icons.emoji_events_outlined, color: _gold),
+          title: const Text("Couldn't load your referral points"),
+          trailing: TextButton(onPressed: () => ref.invalidate(referralPointsProvider), child: const Text('Retry')),
+        ),
+      ),
+      data: (p) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: Color(0x22F5A623),
+                    child: Icon(Icons.emoji_events_rounded, color: _gold),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Referral points · Round ${p.round}',
+                            style: context.text.labelMedium?.copyWith(color: context.palette.mutedText)),
+                        Text(_fmtPoints(p.points), style: context.text.headlineSmall),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (p.pending > 0) ...[
+                const SizedBox(height: 6),
+                Text('+${_fmtPoints(p.pending)} pending delivery',
+                    style: context.text.bodySmall?.copyWith(color: _gold, fontWeight: FontWeight.w600)),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                rules == null
+                    ? 'Earn points from your first order and from orders by friends you refer. Top referrers win gifts.'
+                    : 'Your first order above ₹${_pct(rules.referralMinOrder)} earns you ${_pct(rules.referralOwnFirstOrderRate)}%. '
+                        'Then earn when friends you referred buy above ₹${_pct(rules.referralMinOrder)}: '
+                        '${_pct(rules.referralFirstOrderRate)}% of their first order and ${_pct(rules.referralOrderRate)}% of later orders. '
+                        'Top referrers win gifts. Points aren\'t money and can\'t be withdrawn.',
+                style: context.text.bodySmall?.copyWith(color: context.palette.mutedText),
+              ),
+              if (p.entries.isNotEmpty) ...[
+                const Divider(height: 24),
+                for (final e in p.entries)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            e.isPending ? '${e.label} · pending' : e.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.text.bodyMedium,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${e.points > 0 ? '+' : ''}${_fmtPoints(e.points)}',
+                          style: context.text.titleSmall?.copyWith(
+                            color: e.points < 0 ? context.colors.error : (e.isPending ? context.palette.mutedText : null),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ],
           ),
         ),

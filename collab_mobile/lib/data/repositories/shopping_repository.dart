@@ -4,6 +4,7 @@ import '../models/address.dart';
 import '../models/cart.dart';
 import '../models/paginated.dart';
 import '../models/product.dart';
+import '../models/referral_points.dart';
 import '../models/wallet.dart';
 
 class CartRepository {
@@ -71,6 +72,9 @@ class WalletRepository {
   final ApiClient _api;
 
   Future<Wallet> fetch() async => Wallet.fromJson(await _api.get('ecommerce/wallet/'));
+
+  Future<ReferralPoints> fetchReferralPoints() async =>
+      ReferralPoints.fromJson(await _api.get('ecommerce/referral-points/'));
 
   Future<void> requestWithdrawal(double amount, String name, String account, String ifsc) async {
     await _api.post('ecommerce/wallet/withdraw/', data: {

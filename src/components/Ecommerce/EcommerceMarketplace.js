@@ -3318,14 +3318,14 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           onClick={() => { catFlyout.dismiss(); setFilterCategory(cat.name); setCurrentView('listing'); }}
                           className="flex flex-col items-center group flex-shrink-0 md:flex-1 md:min-w-0 snap-center w-[64px] md:w-auto"
                         >
-                          <div className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
                             {(cat.image || storeSettings.category_images?.[cat.name]) ? (
                               <img loading="lazy" src={cat.image || storeSettings.category_images[cat.name]} alt={cat.name} className="w-full h-full object-contain" />
                             ) : (
-                              <Icon className="w-7 h-7 sm:w-8 sm:h-8 text-[#1B2741] dark:text-slate-100" />
+                              <Icon className="w-6 h-6 sm:w-7 sm:h-7 text-[#1B2741] dark:text-slate-100" />
                             )}
                           </div>
-                          <span className="text-[9px] sm:text-[10px] font-semibold text-[#1B2741] dark:text-slate-200 group-hover:text-orange-600 transition-colors text-center leading-[1.15] mt-0.5 max-w-[68px] md:max-w-[92px]">{cat.name}</span>
+                          <span className="text-[9px] sm:text-[10px] font-semibold text-[#1B2741] dark:text-slate-200 group-hover:text-orange-600 transition-colors text-center leading-[1.1] mt-px max-w-[68px] md:max-w-[92px]">{cat.name}</span>
                         </button>
                       )
                     })

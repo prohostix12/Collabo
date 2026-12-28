@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
 import '../../data/models/address.dart';
+import '../../data/models/referral_points.dart';
 import '../../data/models/wallet.dart';
 import '../auth/auth_controller.dart';
 
@@ -75,5 +76,11 @@ final walletProvider = FutureProvider<Wallet>((ref) async {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == null) return Wallet.empty;
   return ref.read(walletRepositoryProvider).fetch();
+});
+
+final referralPointsProvider = FutureProvider<ReferralPoints>((ref) async {
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return ReferralPoints.empty;
+  return ref.read(walletRepositoryProvider).fetchReferralPoints();
 });
 
