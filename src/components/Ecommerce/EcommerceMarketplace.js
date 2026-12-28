@@ -35,7 +35,7 @@ import { getRoundedCategoryIcon } from './CategoryIcons';
 import { useStorefrontListing } from './useStorefrontListing';
 import ProductDescription, { SECTION_TITLE } from './ProductDescription';
 import { customerSpecs } from './productSpecs';
-import { SPOTLIGHT_CARDS, jewelleryCategoryOf, spotlightWindow } from './spotlight';
+import { SPOTLIGHT_CARDS, jewelleryCategoryOf, pickSpotlight, spotlightWindow } from './spotlight';
 import { importInBatches } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
 
@@ -620,19 +620,21 @@ const JewellerySpotlightBanner = ({ allProducts, categoryMainOf, setSelectedProd
   useEffect(() => {
     if (!treeReady) return undefined;
     let cancelled = false;
-    api.get('/ecommerce/products/', { params: { category, page_size: 24, ordering: '-rating,id', in_stock: 'true' } })
+    // Newest first: uploads come in alphabetical batches, so the oldest are one long run of
+    // organisers and stands; the newest 60 give a varied set to pick from.
+    api.get('/ecommerce/products/', { params: { category, page_size: 60, ordering: '-created_at', in_stock: 'true' } })
       .then(res => { if (!cancelled) setFetched((res.data.results || res.data || []).map(formatCatalogProduct)); })
       .catch(() => { if (!cancelled) setFetched(null); });
     return () => { cancelled = true; };
   }, [category, treeReady]);
 
-  const jewelleryProducts = useMemo(() => {
-    if (!treeReady) return [];
-    const source = fetched && fetched.length ? fetched
-      : allProducts.filter(p => inCategory(categoryMainOf, p.category, category));
-    const seen = new Set();
-    return source.filter(p => p && !seen.has(p.id) && seen.add(p.id));
-  }, [fetched, allProducts, categoryMainOf, category, treeReady]);
+  // Shuffled once when the server's list arrives, so the cards don't jump when other
+  // parts of the page update; the page's own products are only a fallback.
+  const fromServer = useMemo(() => (fetched && fetched.length ? pickSpotlight(fetched) : null), [fetched]);
+  const fromPage = useMemo(() => (
+    fromServer || !treeReady ? [] : pickSpotlight(allProducts.filter(p => inCategory(categoryMainOf, p.category, category)))
+  ), [fromServer, treeReady, allProducts, categoryMainOf, category]);
+  const jewelleryProducts = !treeReady ? [] : (fromServer || fromPage);
 
   // Rotate only when there are more products than cards, so a card never repeats.
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { jewelleryCategoryOf, spotlightWindow } from '../spotlight';
+import { jewelleryCategoryOf, pickSpotlight, spotlightWindow } from '../spotlight';
 
 describe('jewelleryCategoryOf', () => {
   it('uses the main category that Jewellery sits under', () => {
@@ -32,5 +32,36 @@ describe('spotlightWindow', () => {
 
   it('shows nothing when there are no products', () => {
     expect(spotlightWindow([], 0)).toEqual([]);
+  });
+});
+
+describe('pickSpotlight', () => {
+  const named = names => names.map((name, i) => ({ id: i + 1, name }));
+  const noShuffle = () => 0.999999; // keeps the original order
+
+  it('leaves out storage, kits and watches when there are enough pieces', () => {
+    const list = named([
+      'Acrylic Jewelry Organizer Box', 'Bangle Stand 3-Tier', 'DIY Jewellery Making Kit', "Women's Square Dial Watch",
+      'Initial Jewellery Travel Case', 'Jewellery Display Box', 'Tulsi Mandir Decorative Showpiece',
+      'Yellow Stone Oxidised Jhumka', 'Kundan Choker Necklace', 'Pearl Drop Earrings', 'Gold Cuff Bracelet',
+      'Rose Gold Chain Bracelet', 'Pearl Kundan Ring', 'Beaded Mala', 'Peacock Necklace Set',
+    ]);
+    const picked = pickSpotlight(list, noShuffle).map(p => p.name);
+    expect(picked).toEqual([
+      'Yellow Stone Oxidised Jhumka', 'Kundan Choker Necklace', 'Pearl Drop Earrings', 'Gold Cuff Bracelet',
+      'Rose Gold Chain Bracelet', 'Pearl Kundan Ring', 'Beaded Mala', 'Peacock Necklace Set',
+    ]);
+  });
+
+  it('keeps everything when filtering would leave too few to fill the cards', () => {
+    const list = named(['Jhumka', 'Organizer Box', 'Bracelet']);
+    expect(pickSpotlight(list, noShuffle).map(p => p.name)).toEqual(['Jhumka', 'Organizer Box', 'Bracelet']);
+  });
+
+  it('shows each product once and shuffles them', () => {
+    const list = [...named(['A ring', 'B ring', 'C ring']), { id: 1, name: 'A ring' }];
+    const picked = pickSpotlight(list, () => 0);
+    expect(picked.map(p => p.id).sort()).toEqual([1, 2, 3]);
+    expect(picked.map(p => p.id)).not.toEqual([1, 2, 3]);
   });
 });
