@@ -1849,9 +1849,10 @@ class OrderViewSet(viewsets.ModelViewSet):
                     resulting_stock=item.product.stock, reason='order_cancelled', order=order,
                 )
 
-        # Revert commissions
+        # Revert commissions and the referral wallet cash for this order (same as an admin cancel)
         AffiliateCommission.objects.filter(order=order).update(status='cancelled')
-        
+        WalletTransaction.objects.filter(order=order).update(status='cancelled')
+
         serializer = OrderSerializer(order)
         return Response(serializer.data)
 

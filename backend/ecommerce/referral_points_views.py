@@ -36,7 +36,7 @@ def _friend_name(u):
 
 def _entry_json(e, admin=False):
     data = {
-        'id': e.id, 'friend': _friend_name(e.buyer), 'kind': e.kind, 'kind_label': e.get_kind_display(),
+        'id': e.id, 'friend': 'You' if e.kind == 'own_first_order' else _friend_name(e.buyer), 'kind': e.kind, 'kind_label': e.get_kind_display(),
         'status': e.status, 'points': _pts(e.points), 'created_at': e.created_at, 'confirmed_at': e.confirmed_at,
         'round': e.round.number if e.round_id else None,
     }

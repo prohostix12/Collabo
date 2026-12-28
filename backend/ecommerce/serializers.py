@@ -415,7 +415,8 @@ class StoreSettingsSerializer(serializers.ModelSerializer):
             'promo_cards',
             'seller_hub_banner_image',
             'shipping_charge', 'free_shipping_threshold', 'serviceable_pincodes',
-            'referral_points_rate', 'referral_points_first_order_rate', 'referral_points_min_order',
+            'referral_points_rate', 'referral_points_first_order_rate', 'referral_points_own_first_order_rate',
+            'referral_points_min_order',
             'updated_at'
         ]
         read_only_fields = ['updated_at', 'deals_cycle_anchor', 'weekly_deals_cycle_anchor']
@@ -429,6 +430,9 @@ class StoreSettingsSerializer(serializers.ModelSerializer):
         return self._percent(value)
 
     def validate_referral_points_first_order_rate(self, value):
+        return self._percent(value)
+
+    def validate_referral_points_own_first_order_rate(self, value):
         return self._percent(value)
 
     def validate_referral_points_min_order(self, value):

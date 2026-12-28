@@ -40,6 +40,8 @@ class ReferralPointsTests(TestCase):
         order.save()
 
     def entries(self, **kw):
+        """The referrer's entries (the buyer's own first-order points are tested on their own)."""
+        kw.setdefault('kind__in', ('first_order', 'order', 'reversal'))
         return list(ReferralPointEntry.objects.filter(**kw).order_by('id'))
 
     def round_total(self, user, rnd):
@@ -82,12 +84,44 @@ class ReferralPointsTests(TestCase):
         (e,) = self.entries(order=self.order(buyer=c, final='900'))
         self.assertEqual(e.kind, 'order')        # not her first order, so no 20%
 
-    def test_unreferred_buyers_and_self_referrals_earn_nothing(self):
+    def test_unreferred_buyers_and_self_referrals_earn_no_referrer_points(self):
         self.order(buyer=self.a, final='5000')
         self.a.referred_by = self.a
         self.a.save()
         self.order(buyer=self.a, final='5000')
-        self.assertEqual(ReferralPointEntry.objects.count(), 0)
+        self.assertEqual(self.entries(), [])
+        self.assertEqual([e.kind for e in ReferralPointEntry.objects.all()], ['own_first_order'])  # only their own first order
+
+    # --- the buyer's own first order
+
+    def test_own_first_order_gives_the_buyer_10_percent_too(self):
+        o = self.order(final='1149', delivery='49', cod='100')  # products 1000
+        mine = ReferralPointEntry.objects.get(order=o, kind='own_first_order')
+        self.assertEqual((mine.earner, mine.buyer, mine.rate, mine.points, mine.flagged), (self.b, self.b, Decimal('10.00'), Decimal('100.00'), False))
+        self.assertEqual(self.entries(order=o)[0].points, Decimal('200.00'))  # the referrer still gets 20%
+
+    def test_own_first_order_for_unreferred_users_and_only_once(self):
+        c = User.objects.create_user(email='c@example.com', username='carol', password='pass12345!', user_type='customer')
+        self.order(buyer=c, final='800')
+        self.order(buyer=c, final='900')
+        self.assertEqual([(e.earner, e.points) for e in ReferralPointEntry.objects.all()], [(c, Decimal('80.00'))])
+
+    def test_own_first_order_needs_more_than_the_minimum_and_follows_the_order(self):
+        small = self.order(final='500')
+        self.order(final='5000')  # not the first any more: nothing for the buyer
+        self.assertFalse(ReferralPointEntry.objects.filter(kind='own_first_order').exists())
+        c = User.objects.create_user(email='c@example.com', username='carol', password='pass12345!', user_type='customer')
+        o = self.order(buyer=c, final='600')
+        rnd = referral_points.current_round()
+        self.set_status(o, 'delivered')
+        self.assertEqual(self.round_total(c, rnd), Decimal('60.00'))
+        self.set_status(o, 'returned')
+        self.assertEqual(self.round_total(c, rnd), 0)
+
+    def test_own_first_order_rate_is_a_setting(self):
+        StoreSettings.objects.update_or_create(pk=1, defaults={'referral_points_own_first_order_rate': Decimal('5')})
+        o = self.order(final='1000')
+        self.assertEqual(ReferralPointEntry.objects.get(order=o, kind='own_first_order').points, Decimal('50.00'))
 
     def test_setting_changes_apply_only_to_new_orders(self):
         old = self.order(final='1000')
@@ -136,8 +170,8 @@ class ReferralPointsTests(TestCase):
         self.set_status(o, 'refunded')  # a second "lost" status must not deduct twice
         self.assertEqual(self.round_total(self.a, r1), Decimal('200.00'))  # ended round untouched
         self.assertEqual(self.round_total(self.a, r2), Decimal('-200.00'))
-        rev = self.entries(kind='reversal')
-        self.assertEqual(len(rev), 1)
+        self.assertEqual(len(self.entries(kind='reversal', earner=self.a)), 1)  # not deducted twice
+        self.assertEqual(self.round_total(self.b, r2), Decimal('-100.00'))       # the buyer's own first-order points too
 
     def test_rejected_return_keeps_points(self):
         o = self.order(final='1000')
@@ -145,6 +179,15 @@ class ReferralPointsTests(TestCase):
         self.set_status(o, 'return_requested')
         self.set_status(o, 'return_rejected')
         self.assertEqual(self.round_total(self.a, referral_points.current_round()), Decimal('200.00'))
+
+    def test_customer_cancel_also_cancels_referral_wallet_cash(self):
+        from .models import WalletTransaction
+        o = self.order(final='1000')
+        WalletTransaction.objects.create(user=self.a, order=o, amount=Decimal('50'), status='pending', level=1)
+        self.client.force_authenticate(self.b)
+        res = self.client.post(f'/api/ecommerce/orders/{o.pk}/cancel/', {'reason': 'Changed my mind', 'comment': 'no longer needed'}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(list(WalletTransaction.objects.filter(order=o).values_list('status', flat=True)), ['cancelled'])
 
     def test_real_endpoints_admin_delivery_and_customer_cancel(self):
         o1, o2 = self.order(final='1000'), self.order(final='800')
@@ -196,7 +239,9 @@ class ReferralPointsApiTests(TestCase):
         self.client.force_authenticate(self.admin)
         d = self.client.get('/api/ecommerce/admin/referral-points/ranking/').data
         rows = [(r['rank'], r['username'], r['points'], r['pending']) for r in d['results']]
-        self.assertEqual(rows, [(1, 'ref0', '200.00', '0.00'), (1, 'ref1', '200.00', '0.00'), (3, 'ref2', '120.00', '200.00')])
+        self.assertEqual(rows, [(1, 'ref0', '200.00', '0.00'), (1, 'ref1', '200.00', '0.00'), (3, 'ref2', '120.00', '200.00'),
+                                (4, 'buyer0', '100.00', '0.00'), (4, 'buyer1', '100.00', '0.00'), (6, 'buyer2', '60.00', '0.00')])
+        self.assertEqual(d['results'][3]['orders'], 0)  # a user's own first order isn't a friend's order
         self.assertEqual(d['results'][0]['friends'], 1)
 
     def test_rounds_reset_and_keep_history(self):
@@ -208,7 +253,7 @@ class ReferralPointsApiTests(TestCase):
         now = self.client.get('/api/ecommerce/admin/referral-points/ranking/').data
         self.assertEqual([(r['username'], r['points']) for r in now['results']], [('ref2', '0.00')])  # only pending carries over
         past = self.client.get('/api/ecommerce/admin/referral-points/ranking/', {'round': r1['id']}).data
-        self.assertEqual([r['points'] for r in past['results']], ['200.00', '200.00', '120.00'])
+        self.assertEqual([r['points'] for r in past['results']], ['200.00', '200.00', '120.00', '100.00', '100.00', '60.00'])
         detail = self.client.get(f'/api/ecommerce/admin/referral-points/users/{self.refs[0].id}/', {'round': r1['id']}).data
         self.assertEqual(detail['entries'][0]['order_id'], 'ORD-A0')
 
@@ -224,6 +269,10 @@ class ReferralPointsApiTests(TestCase):
         self.assertEqual((d['points'], d['pending']), ('120.00', '200.00'))
         self.assertEqual({e['friend'] for e in d['entries']}, {'Friend2'})
         self.assertNotIn('order_id', d['entries'][0])
+        self.client.force_authenticate(self.buyers[0])
+        own = self.client.get('/api/ecommerce/referral-points/').data
+        self.assertEqual((own['points'], [(e['friend'], e['kind']) for e in own['entries']]), ('100.00', [('You', 'own_first_order')]))
+        self.client.force_authenticate(self.refs[2])
         referral_points.start_new_round(self.admin)
         d = self.client.get('/api/ecommerce/referral-points/').data
         self.assertEqual((d['points'], [e['status'] for e in d['entries']]), ('0.00', ['pending']))  # last round's entries aren't listed

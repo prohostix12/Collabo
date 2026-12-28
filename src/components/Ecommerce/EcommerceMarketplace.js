@@ -10027,10 +10027,11 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       <Trophy className="w-4 h-4 text-orange-500" />
                       <h4 className="font-black text-xs uppercase tracking-wider dark:text-white">Referral Points</h4>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                       {[
-                        { key: 'referral_points_first_order_rate', label: "First order (%)", def: 20, max: 100 },
-                        { key: 'referral_points_rate', label: 'Other orders (%)', def: 10, max: 100 },
+                        { key: 'referral_points_first_order_rate', label: "Friend's first order (%)", def: 20, max: 100 },
+                        { key: 'referral_points_rate', label: "Friend's later orders (%)", def: 10, max: 100 },
+                        { key: 'referral_points_own_first_order_rate', label: 'Own first order (%)', def: 10, max: 100 },
                         { key: 'referral_points_min_order', label: 'Order must be above (₹)', def: 500 },
                       ].map(f => (
                         <div key={f.key} className="space-y-1">
@@ -10049,7 +10050,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       ))}
                     </div>
                     <div className="bg-slate-50 dark:bg-slate-800 rounded-xl py-2 px-3 text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                      When someone a user referred places an order worth more than ₹{Number(editSettings.referral_points_min_order ?? 500)} (products after discounts, without delivery), the referrer gets {Number(editSettings.referral_points_first_order_rate ?? 20)}% of it as points for that person's first order, and {Number(editSettings.referral_points_rate ?? 10)}% for later orders. Points count once the order is delivered. Changes apply to orders placed after you save.
+                      When someone a user referred places an order worth more than ₹{Number(editSettings.referral_points_min_order ?? 500)} (products after discounts, without delivery), the referrer gets {Number(editSettings.referral_points_first_order_rate ?? 20)}% of it as points for that person's first order, and {Number(editSettings.referral_points_rate ?? 10)}% for later orders. Every user also gets {Number(editSettings.referral_points_own_first_order_rate ?? 10)}% of their own first order above that amount. Points count once the order is delivered. Changes apply to orders placed after you save.
                     </div>
                   </div>
 
@@ -11610,13 +11611,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Earn points when friends you referred buy more than ₹{Number(storeSettings.referral_points_min_order ?? 500)}: {Number(storeSettings.referral_points_first_order_rate ?? 20)}% of their first order and {Number(storeSettings.referral_points_rate ?? 10)}% of later orders. Top referrers win gifts. Points aren't money and can't be withdrawn.
+                    Your first order above ₹{Number(storeSettings.referral_points_min_order ?? 500)} earns you {Number(storeSettings.referral_points_own_first_order_rate ?? 10)}%. Then earn when friends you referred buy above ₹{Number(storeSettings.referral_points_min_order ?? 500)}: {Number(storeSettings.referral_points_first_order_rate ?? 20)}% of their first order and {Number(storeSettings.referral_points_rate ?? 10)}% of later orders. Top referrers win gifts. Points aren't money and can't be withdrawn.
                   </p>
                   {myReferralPoints.entries.length > 0 && (
                     <div className="max-h-36 overflow-y-auto divide-y divide-amber-100 dark:divide-amber-900/30 text-[11px]">
                       {myReferralPoints.entries.map(e => (
                         <div key={e.id} className="flex items-center justify-between py-1.5">
-                          <span className="text-slate-600 dark:text-slate-300 truncate">{e.friend} · {e.kind === 'first_order' ? 'first order' : e.kind === 'reversal' ? 'order returned' : 'order'}{e.status === 'pending' ? ' · pending' : ''}</span>
+                          <span className="text-slate-600 dark:text-slate-300 truncate">{e.kind === 'own_first_order' ? 'Your first order' : `${e.friend} · ${e.kind === 'first_order' ? 'first order' : e.kind === 'reversal' ? 'order returned' : 'order'}`}{e.status === 'pending' ? ' · pending' : ''}</span>
                           <span className={`font-bold shrink-0 ${Number(e.points) < 0 ? 'text-rose-600' : 'text-slate-800 dark:text-white'}`}>{Number(e.points) > 0 ? '+' : ''}{Number(e.points).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                         </div>
                       ))}

@@ -8,6 +8,9 @@ Rules (agreed with the business owner, Dec 2026):
 - B's first-ever order (the first one placed, even if later cancelled) earns the first-order
   rate (default 20%) if it is above the minimum. If it is not, there is no 20% bonus ever.
 - Every other order above the minimum earns the normal rate (default 10%).
+- Every user's OWN first-ever order above the minimum also earns that user points
+  (default 10%), whether or not someone referred them, to encourage sharing. If they were
+  referred, their referrer still gets the first-order rate too. Same ranking.
 - Rates and the minimum come from StoreSettings and are fixed on the entry when the order
   is placed, so later setting changes don't touch existing orders.
 - Points are pending until the order is delivered, then confirmed in the round open at that
@@ -81,33 +84,49 @@ def self_referral_reason(earner, buyer, order):
     return ''
 
 
+def _points(value, rate):
+    return (value * rate / Decimal('100')).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
 def record_order(order):
-    """Create the pending entry for a newly placed order, if it earns points."""
+    """Create the pending entries for a newly placed order: the buyer's own first-order
+    points, and their referrer's points. Returns the entries created."""
     buyer = order.user
-    earner = getattr(buyer, 'referred_by', None)
-    if earner is None or earner.pk == buyer.pk or ReferralPointEntry.objects.filter(order=order).exists():
-        return None
+    if ReferralPointEntry.objects.filter(order=order).exists():
+        return []
     settings_ = StoreSettings.objects.filter(pk=1).first() or StoreSettings()
-    minimum = Decimal(settings_.referral_points_min_order)
-    first = not Order.objects.filter(user=buyer, pk__lt=order.pk).exists()
     value = order_value(order)
-    if value <= minimum:
-        return None  # includes a small first order: that uses up the first-order bonus
-    rate = Decimal(settings_.referral_points_first_order_rate if first else settings_.referral_points_rate)
-    points = (value * rate / Decimal('100')).quantize(CENT, rounding=ROUND_HALF_UP)
-    if points <= 0:
-        return None
-    reason = self_referral_reason(earner, buyer, order)
-    return ReferralPointEntry.objects.create(
-        earner=earner, buyer=buyer, order=order, kind='first_order' if first else 'order',
-        status='pending', order_value=value, rate=rate, points=points,
-        flagged=bool(reason), flag_reason=reason,
-    )
+    if value <= Decimal(settings_.referral_points_min_order):
+        return []  # includes a small first order: that uses up both first-order bonuses
+    first = not Order.objects.filter(user=buyer, pk__lt=order.pk).exists()
+    created = []
+
+    if first:
+        rate = Decimal(settings_.referral_points_own_first_order_rate)
+        points = _points(value, rate)
+        if points > 0:
+            created.append(ReferralPointEntry.objects.create(
+                earner=buyer, buyer=buyer, order=order, kind='own_first_order',
+                status='pending', order_value=value, rate=rate, points=points,
+            ))
+
+    earner = getattr(buyer, 'referred_by', None)
+    if earner is not None and earner.pk != buyer.pk:
+        rate = Decimal(settings_.referral_points_first_order_rate if first else settings_.referral_points_rate)
+        points = _points(value, rate)
+        if points > 0:
+            reason = self_referral_reason(earner, buyer, order)
+            created.append(ReferralPointEntry.objects.create(
+                earner=earner, buyer=buyer, order=order, kind='first_order' if first else 'order',
+                status='pending', order_value=value, rate=rate, points=points,
+                flagged=bool(reason), flag_reason=reason,
+            ))
+    return created
 
 
 def apply_status_change(order, old_status, new_status):
     """Confirm points on delivery; take them back when the order is lost."""
-    entries = ReferralPointEntry.objects.select_for_update().filter(order=order, kind__in=('first_order', 'order'))
+    entries = ReferralPointEntry.objects.select_for_update().filter(order=order, kind__in=('first_order', 'order', 'own_first_order'))
     if new_status == 'delivered' and old_status != 'delivered':
         rnd = current_round()
         entries.filter(status='pending').update(status='confirmed', round=rnd, confirmed_at=timezone.now())

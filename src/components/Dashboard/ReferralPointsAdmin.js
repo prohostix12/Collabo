@@ -84,7 +84,7 @@ const ReferralPointsAdmin = () => {
         if (rows.length >= res.data.count) break;
       }
       const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const head = ['Rank', 'Name', 'Username', 'Email', 'Phone', 'Points', 'Pending', 'Orders', 'Friends referred', 'Flagged entries'];
+      const head = ['Rank', 'Name', 'Username', 'Email', 'Phone', 'Points', 'Pending', "Friends' orders", 'Friends referred', 'Flagged entries'];
       const lines = rows.map(r => [r.rank, r.name, r.username, r.email, r.phone, r.points, r.pending, r.orders, r.friends, r.flagged].map(esc).join(','));
       const blob = new Blob(['\ufeff' + [head.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -168,7 +168,7 @@ const ReferralPointsAdmin = () => {
                   <th className="py-2.5 px-2">Referrer</th>
                   <th className="py-2.5 px-2 text-right">Points</th>
                   {isCurrent && <th className="py-2.5 px-2 text-right">Pending</th>}
-                  <th className="py-2.5 px-2 text-right">Orders</th>
+                  <th className="py-2.5 px-2 text-right" title="Orders by friends they referred">Friends' orders</th>
                   <th className="py-2.5 px-2 text-right">Friends</th>
                   <th className="py-2.5 px-4">Check</th>
                 </tr>

@@ -873,6 +873,8 @@ class StoreSettings(models.Model):
         help_text="Points as a % of a referred buyer's order value, for orders above the minimum")
     referral_points_first_order_rate = models.DecimalField(max_digits=5, decimal_places=2, default=20,
         help_text="Points % for the referred buyer's first-ever order, if it is above the minimum")
+    referral_points_own_first_order_rate = models.DecimalField(max_digits=5, decimal_places=2, default=10,
+        help_text="Points % a user gets for their OWN first-ever order, if it is above the minimum")
     referral_points_min_order = models.DecimalField(max_digits=10, decimal_places=2, default=500,
         help_text="An order must be above this value (INR) to earn referral points")
     serviceable_pincodes = models.JSONField(default=list, blank=True, help_text="List of deliverable PIN codes. Empty = deliver everywhere.")
@@ -1066,6 +1068,7 @@ class ReferralPointEntry(models.Model):
     KIND_CHOICES = (
         ('first_order', 'First order bonus'),
         ('order', 'Order'),
+        ('own_first_order', 'Own first order'),
         ('reversal', 'Order returned'),
     )
     STATUS_CHOICES = (
