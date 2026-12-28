@@ -13,7 +13,8 @@ const HEADINGS = [
 ];
 const HEADINGS_LONGEST_FIRST = [...HEADINGS].sort((a, b) => b.length - a.length);
 const BULLET = /^\s*(?:[•●▪◦‣∙·*✓✔➤►-]|\d{1,2}[.)])\s+/;
-const QA = /^\s*Q\d{0,2}\s*[:.)-]\s*(.+?)\s*:?\s*A\d{0,2}\s*[:.)-]\s*(.+)$/i;
+// The "A:" marker must start a word, so the "a-" in "ultra-soft" or "BPA-free" is never read as an answer.
+const QA = /^\s*Q\d{0,2}\s*[:.)-]\s*(.+?)\s*:?\s*\bA\d{0,2}\s*[:.)-]\s*(.+)$/i;
 const isHeading = (line) => HEADINGS.includes(line.trim().replace(/[:\s]+$/, '').toLowerCase());
 
 // Section names that suppliers often run into the previous sentence ("...person. Materials & Care The tool is...").
@@ -24,12 +25,17 @@ const INLINE_HEADINGS = [
 ];
 // Case-insensitive for the section name only: the next word must still start with a capital letter.
 const anyCase = (pattern) => pattern.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
-const INLINE_HEADING = new RegExp(`([.!?])\\s*(${INLINE_HEADINGS.map(anyCase).join('|')})\\s+(?=[A-Z])`, 'g');
+const INLINE_NAMES = INLINE_HEADINGS.map(anyCase).join('|');
+const INLINE_HEADING = new RegExp(`([.!?])\\s*(${INLINE_NAMES})\\s+(?=[A-Z])`, 'g');
+// "...improving safety Materials & careThis outdoor light...": the name glued straight onto
+// the next sentence with no space. Normal text never runs a lowercase word into a capital.
+const GLUED_HEADING = new RegExp(`(^|[\\s.!?])(${INLINE_NAMES})(?=[A-Z][a-z])`, 'g');
 const INLINE_QA = /([.!?])\s*(Q\d{0,2}\s*:\s)/g;
 // "Key Features :-", "Ideal For :-": a short name followed by ":-" is always a heading.
 const DASH_HEADING = /\s*([A-Z][A-Za-z&'/ ]{1,40}?)\s*:-\s*/g;
 const splitRunOns = (text) => text
   .replace(DASH_HEADING, '\n$1:\n')
+  .replace(GLUED_HEADING, '$1\n$2\n')
   .replace(INLINE_HEADING, '$1\n$2\n')
   .replace(INLINE_QA, '$1\n$2');
 
@@ -38,6 +44,9 @@ const splitLabel = (text) => {
   const m = text.match(/^([^:]{2,40}):\s+(.+)$/);
   return m ? { label: m[1].trim(), text: m[2].trim() } : { label: '', text: text.trim() };
 };
+
+// One heading style for every section of the product page.
+export const SECTION_TITLE = 'text-[15px] font-bold text-slate-900 dark:text-white';
 
 export const parseDescription = (raw) => {
   const blocks = [];
@@ -86,7 +95,7 @@ export const parseDescription = (raw) => {
 const Block = ({ block }) => {
   switch (block.type) {
     case 'heading':
-      return <h4 className="text-[13px] font-bold text-slate-900 dark:text-white tracking-tight pt-1">{block.text}</h4>;
+      return <h4 className="text-sm font-semibold text-slate-900 dark:text-white pt-1">{block.text}</h4>;
     case 'list':
       return (
         <ul className="space-y-2">
@@ -133,7 +142,7 @@ export const ProductDescription = ({ text }) => {
   if (!blocks.length) return null;
   return (
     <section aria-label="Product description" className="space-y-2">
-      <h3 className="text-sm font-black text-slate-900 dark:text-white">Product description</h3>
+      <h3 className={SECTION_TITLE}>Product description</h3>
       <div className="space-y-3.5 text-[13.5px] leading-[1.7] text-slate-600 dark:text-slate-300 text-left">
         {blocks.map((b, i) => <Block key={i} block={b} />)}
       </div>

@@ -33,7 +33,9 @@ import DiscoverySections from './DiscoverySections';
 import SponsoredProducts from '../Ads/SponsoredProducts';
 import { getRoundedCategoryIcon } from './CategoryIcons';
 import { useStorefrontListing } from './useStorefrontListing';
-import ProductDescription from './ProductDescription';
+import ProductDescription, { SECTION_TITLE } from './ProductDescription';
+import { customerSpecs } from './productSpecs';
+import { SPOTLIGHT_CARDS, jewelleryCategoryOf, pickSpotlight, spotlightWindow } from './spotlight';
 import { importInBatches } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
 
@@ -606,12 +608,37 @@ const KoreKartSection = ({ allProducts, setSelectedProduct, setCurrentView, setF
   );
 };
 
-const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentView, setFilterCategory }) => {
-  const jewelleryProducts = allProducts.filter(p => p.category === 'Jewellery');
+const JewellerySpotlightBanner = ({ allProducts, categoryMainOf, setSelectedProduct, setCurrentView, setFilterCategory }) => {
+  // Wait for the category list, so we never look up a stale category name first
+  const treeReady = !!categoryMainOf && Object.keys(categoryMainOf).length > 0;
+  const category = jewelleryCategoryOf(categoryMainOf);
+  const [fetched, setFetched] = useState(null);
   const [startIndex, setStartIndex] = useState(0);
 
+  // Ask the server for this category (its subcategories included) — the home page only
+  // holds the first 1,000 products, which may include few or no jewellery items.
   useEffect(() => {
-    if (jewelleryProducts.length < 2) return;
+    if (!treeReady) return undefined;
+    let cancelled = false;
+    // Newest first: uploads come in alphabetical batches, so the oldest are one long run of
+    // organisers and stands; the newest 60 give a varied set to pick from.
+    api.get('/ecommerce/products/', { params: { category, page_size: 60, ordering: '-created_at', in_stock: 'true' } })
+      .then(res => { if (!cancelled) setFetched((res.data.results || res.data || []).map(formatCatalogProduct)); })
+      .catch(() => { if (!cancelled) setFetched(null); });
+    return () => { cancelled = true; };
+  }, [category, treeReady]);
+
+  // Shuffled once when the server's list arrives, so the cards don't jump when other
+  // parts of the page update; the page's own products are only a fallback.
+  const fromServer = useMemo(() => (fetched && fetched.length ? pickSpotlight(fetched) : null), [fetched]);
+  const fromPage = useMemo(() => (
+    fromServer || !treeReady ? [] : pickSpotlight(allProducts.filter(p => inCategory(categoryMainOf, p.category, category)))
+  ), [fromServer, treeReady, allProducts, categoryMainOf, category]);
+  const jewelleryProducts = !treeReady ? [] : (fromServer || fromPage);
+
+  // Rotate only when there are more products than cards, so a card never repeats.
+  useEffect(() => {
+    if (jewelleryProducts.length <= SPOTLIGHT_CARDS) { setStartIndex(0); return; }
     const interval = setInterval(() => {
       setStartIndex(prev => (prev + 1) % jewelleryProducts.length);
     }, 3500);
@@ -620,10 +647,7 @@ const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentV
 
   if (jewelleryProducts.length === 0) return null;
 
-  // Always show 8 cards (2 rows of 4)
-  const spotlightProducts = Array.from({ length: 8 }, (_, i) => 
-    jewelleryProducts[(startIndex + i) % jewelleryProducts.length]
-  );
+  const spotlightProducts = spotlightWindow(jewelleryProducts, startIndex);
 
   const bgImage = spotlightProducts[0]?.image || jewelleryProducts[0]?.image;
 
@@ -644,7 +668,7 @@ const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentV
           </h3>
           <p className="text-white/80 text-sm sm:text-base lg:text-lg mb-6">Earrings, jhumkas & more — handpicked designs to complete every look.</p>
           <button
-            onClick={() => { setFilterCategory('Jewellery'); setCurrentView('listing'); }}
+            onClick={() => { setFilterCategory(category); setCurrentView('listing'); }}
             className="bg-amber-400 text-slate-950 font-black text-xs sm:text-sm px-7 py-3.5 rounded-xl hover:bg-amber-300 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5 uppercase tracking-wider flex items-center gap-2 w-fit">
             <Gem className="w-4.5 h-4.5" /> Shop Jewellery →
           </button>
@@ -653,9 +677,9 @@ const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentV
         {/* Right side - Product grid (8 products in 2 rows of 4) */}
         <div className="lg:w-[65%] w-full">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-3.5">
-            {spotlightProducts.map((product, idx) => (
+            {spotlightProducts.map((product) => (
               <button
-                key={`${product.id}-${idx}`}
+                key={product.id}
                 onClick={() => { setSelectedProduct(product); setCurrentView('details'); }}
                 className="bg-white/95 dark:bg-slate-800/95 backdrop-blur-md rounded-xl p-3 flex flex-col items-center text-center group hover:shadow-xl transition-all duration-500 hover:-translate-y-1 cursor-pointer border border-white/20 dark:border-slate-700/50"
               >
@@ -664,8 +688,10 @@ const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentV
                 </div>
                 <p className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-white line-clamp-2 leading-tight mb-1">{product.name}</p>
                 <div className="flex items-center gap-1.5 mt-auto">
-                  <span className="text-sm font-black text-amber-600 dark:text-amber-400">₹{product.discount_price || product.price}</span>
-                  {product.discount_price && <span className="text-[10px] text-slate-400 line-through">₹{product.price}</span>}
+                  <span className="text-sm font-black text-amber-600 dark:text-amber-400">₹{Number(product.discount_price || product.price).toLocaleString('en-IN')}</span>
+                  {Number(product.discount_price) > 0 && Number(product.price) > Number(product.discount_price) && (
+                    <span className="text-[10px] text-slate-400 line-through">₹{Number(product.price).toLocaleString('en-IN')}</span>
+                  )}
                 </div>
               </button>
             ))}
@@ -4067,6 +4093,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             <div>
               <JewellerySpotlightBanner
                 allProducts={allProducts}
+                categoryMainOf={categoryMainOf}
                 setSelectedProduct={setSelectedProduct}
                 setCurrentView={setCurrentView}
                 setFilterCategory={setFilterCategory}
@@ -4755,7 +4782,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
         {currentView === 'details' && selectedProduct && (
           <div className="space-y-8">
             {/* Breadcrumb */}
-            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 min-w-0">
               <button onClick={() => setCurrentView('home')} className="hover:text-orange-500">Home</button>
               <ChevronRight className="w-3 h-3" />
               {categoryMainOf[selectedProduct.category] && categoryMainOf[selectedProduct.category] !== selectedProduct.category && (
@@ -4766,7 +4793,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               )}
               <button onClick={() => { setFilterCategory(selectedProduct.category); setCurrentView('listing'); }} className="hover:text-orange-500">{selectedProduct.category}</button>
               <ChevronRight className="w-3 h-3" />
-              <span className="truncate max-w-xs dark:text-slate-200">{selectedProduct.name}</span>
+              <span className="truncate max-w-xs text-slate-700 dark:text-slate-200">{selectedProduct.name}</span>
             </div>
 
             {/* Main grid: left=gallery, right=product info + reviews */}
@@ -4874,18 +4901,26 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         onClick={() => navigate(`/store/${selectedProduct.seller_store_slug}`)}
                         className="text-sm text-orange-600 hover:text-orange-700 hover:underline inline-block"
                       >
-                        Visit the {selectedProduct.seller_store_name || selectedProduct.seller_username} Store
+                        {selectedProduct.seller_store_name ? `Visit the ${selectedProduct.seller_store_name} Store` : "Visit the seller's store"}
                       </button>
                     )}
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <div className="flex items-center gap-1 bg-green-600 text-white px-1.5 py-0.5 rounded text-[11px] font-bold">
-                        <span>{selectedProduct.rating}</span>
-                        <Star className="w-2.5 h-2.5 fill-white text-white" />
-                      </div>
-                      <span className="text-xs text-slate-400 font-medium">{selectedProduct.reviewsCount} ratings</span>
-                      <span className="text-emerald-600 text-[10px] font-bold flex items-center gap-0.5">
-                        <ShieldCheck className="w-3.5 h-3.5" />{(selectedProduct.has_variants ? selectedVariant?.is_in_stock : selectedProduct.stock > 0) ? 'In Stock' : 'Out of Stock'}
-                      </span>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      {Number(selectedProduct.reviewsCount) > 0 ? (
+                        <>
+                          <div className="flex items-center gap-1 bg-green-600 text-white px-1.5 py-0.5 rounded text-xs font-semibold">
+                            <span>{Number(selectedProduct.rating || 0).toFixed(1)}</span>
+                            <Star className="w-3 h-3 fill-white text-white" />
+                          </div>
+                          <span className="text-xs text-slate-500 dark:text-slate-400">{Number(selectedProduct.reviewsCount).toLocaleString('en-IN')} {Number(selectedProduct.reviewsCount) === 1 ? 'rating' : 'ratings'}</span>
+                        </>
+                      ) : (
+                        <span className="text-xs text-slate-500 dark:text-slate-400">No ratings yet</span>
+                      )}
+                      {(selectedProduct.has_variants ? selectedVariant?.is_in_stock : selectedProduct.stock > 0) ? (
+                        <span className="text-emerald-600 text-xs font-semibold flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5" />In Stock</span>
+                      ) : (
+                        <span className="text-rose-600 text-xs font-semibold">Out of Stock</span>
+                      )}
                     </div>
                   </div>
 
@@ -4979,20 +5014,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       })}
 
                       {selectedVariant ? (
-                        <div className="flex items-center gap-2 text-[11px]">
-                          <span className="text-slate-400">SKU: <span className="font-semibold text-slate-600 dark:text-slate-300">{selectedVariant.sku}</span></span>
-                          {selectedVariant.is_in_stock ? (
-                            selectedVariant.is_low_stock ? (
-                              <span className="text-amber-600 font-bold">Only {selectedVariant.stock} left</span>
-                            ) : (
-                              <span className="text-emerald-600 font-bold">In Stock</span>
-                            )
-                          ) : (
-                            <span className="text-red-500 font-bold">Out of Stock</span>
-                          )}
-                        </div>
+                        selectedVariant.is_in_stock && selectedVariant.is_low_stock ? (
+                          <p className="text-xs text-amber-600 font-semibold">Only {selectedVariant.stock} left</p>
+                        ) : !selectedVariant.is_in_stock ? (
+                          <p className="text-xs text-rose-600 font-semibold">This option is out of stock</p>
+                        ) : null
                       ) : (
-                        <p className="text-[11px] text-amber-600 font-semibold">This combination isn't available — try a different option.</p>
+                        <p className="text-xs text-amber-600 font-semibold">This combination isn't available — try a different option.</p>
                       )}
                     </div>
                   )}
@@ -5098,10 +5126,10 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     }
                     if (!offersList || offersList.length === 0) return null;
                     return (
-                      <div className="space-y-2 py-1">
-                        <h4 className="font-black text-[11px] text-green-600 uppercase tracking-widest flex items-center gap-1"><Tag className="w-3 h-3" /> Available Offers</h4>
+                      <div className="space-y-2.5 py-1">
+                        <h4 className={SECTION_TITLE}>Available offers</h4>
                         {offersList.map((offer, i) => (
-                          <div key={i} className="flex items-start gap-2 text-[13px] font-semibold text-slate-600 dark:text-slate-300 leading-snug"><span className="text-green-500 font-bold">▶</span> {offer}</div>
+                          <div key={i} className="flex items-start gap-2 text-[13.5px] text-slate-700 dark:text-slate-300 leading-snug"><Tag className="w-3.5 h-3.5 text-emerald-600 mt-0.5 shrink-0" /> <span>{offer}</span></div>
                         ))}
                       </div>
                     );
@@ -5109,8 +5137,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
                   {(priceComparisonLoading || (priceComparison?.competitors?.length > 0)) && (
                     <div className="space-y-2 py-1">
-                      <h4 className="font-black text-[11px] text-slate-500 dark:text-slate-400 uppercase tracking-widest flex items-center gap-1">
-                        <BarChart3 className="w-3 h-3" /> Compare Prices
+                      <h4 className={`${SECTION_TITLE} flex items-center gap-1.5`}>
+                        <BarChart3 className="w-4 h-4 text-slate-400" /> Compare prices
                       </h4>
                       {priceComparisonLoading ? (
                         <div className="text-xs text-slate-400 font-medium">Checking competitor prices…</div>
@@ -5161,8 +5189,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     </div>
                   )}
 
-                  <div className="space-y-4 pt-2">
-                    <h4 className="font-extrabold text-[15px] text-slate-800 dark:text-slate-200">Delivery details</h4>
+                  <div className="space-y-2.5 pt-2">
+                    <h4 className={SECTION_TITLE}>Delivery details</h4>
                     <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden text-sm">
                       <div className="flex gap-3 p-3 border-b border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/20">
                         <MapPin className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
@@ -5197,10 +5225,15 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       </div>
                       <div className="flex gap-3 p-3 text-xs text-slate-500 dark:text-slate-400">
                         <Store className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                        <div>
-                          <p>Fulfilled by <span className="text-blue-600 font-semibold cursor-pointer">Collabo Verified Seller</span></p>
-                          <p className="mt-0.5">4.0 ★ • Trusted Seller • <span className="text-blue-600 font-semibold cursor-pointer">See other sellers</span></p>
-                        </div>
+                        <p className="flex items-center gap-1.5 flex-wrap">
+                          <span>Sold by</span>
+                          {!selectedProduct.sold_as_collabo && selectedProduct.seller_store_slug && selectedProduct.seller_store_name ? (
+                            <button type="button" onClick={() => navigate(`/store/${selectedProduct.seller_store_slug}`)} className="text-blue-600 font-semibold hover:underline">{selectedProduct.seller_store_name}</button>
+                          ) : (
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">{selectedProduct.sold_as_collabo ? 'CollaboKart' : (selectedProduct.seller_store_name || 'Collabo seller')}</span>
+                          )}
+                          <span className="inline-flex items-center gap-0.5 text-emerald-600 font-semibold"><ShieldCheck className="w-3.5 h-3.5" />Verified seller</span>
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -5211,7 +5244,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         <div className="w-6 h-6 rounded-lg bg-orange-100 dark:bg-orange-900/30 flex items-center justify-center">
                           <Zap className="w-3.5 h-3.5 text-orange-500" />
                         </div>
-                        <h3 className="text-sm font-black text-slate-800 dark:text-white tracking-tight">Product Highlights</h3>
+                        <h3 className={SECTION_TITLE}>Product highlights</h3>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
                         {selectedProduct.highlights.map((hl, i) => (
@@ -5219,61 +5252,49 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                             <div className="mt-0.5 w-4 h-4 rounded-full bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center flex-shrink-0 group-hover:bg-emerald-200 dark:group-hover:bg-emerald-800/40 transition-colors">
                               <Check className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400" />
                             </div>
-                            <span className="text-[13px] font-semibold text-slate-600 dark:text-slate-300 leading-snug">{hl}</span>
+                            <span className="text-[13.5px] text-slate-700 dark:text-slate-300 leading-snug">{hl}</span>
                           </div>
                         ))}
                       </div>
                     </div>
                   )}
 
-                  {selectedProduct.seller_info && (
+                  {/* Only what the seller wrote — warranty and return terms differ per product */}
+                  {selectedProduct.seller_info && String(selectedProduct.seller_info).trim() && (
                     <div className="flex items-center gap-3 p-3 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50/50 dark:bg-slate-800/20">
                       <div className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700 shadow-sm"><ShieldCheck className="w-4 h-4 text-blue-500" /></div>
-                      <p className="text-[12px] font-semibold text-slate-600 dark:text-slate-300 leading-snug flex-1">This product comes with a standard warranty of 6 months. {selectedProduct.seller_info}</p>
+                      <p className="text-[13px] text-slate-600 dark:text-slate-300 leading-snug flex-1">{selectedProduct.seller_info}</p>
                     </div>
                   )}
 
                   <div className="flex items-center justify-around py-4">
                     <div className="flex flex-col items-center gap-1.5 text-center">
                       <div className="w-10 h-10 rounded-full border border-slate-200 dark:border-slate-700 flex items-center justify-center bg-white dark:bg-slate-800 shadow-sm"><RefreshCw className="w-5 h-5 text-blue-500" /></div>
-                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">10-Day<br/>Return</span>
+                      <span className="text-[11px] font-medium leading-tight text-slate-600 dark:text-slate-400">10-Day<br/>Return</span>
                     </div>
                     <div className="flex flex-col items-center gap-1.5 text-center">
                       <div className="w-10 h-10 rounded-full border border-slate-200 dark:border-slate-700 flex items-center justify-center bg-white dark:bg-slate-800 shadow-sm"><CreditCard className="w-5 h-5 text-emerald-500" /></div>
-                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Cash on<br/>Delivery</span>
+                      <span className="text-[11px] font-medium leading-tight text-slate-600 dark:text-slate-400">Cash on<br/>Delivery</span>
                     </div>
                     <div className="flex flex-col items-center gap-1.5 text-center">
                       <div className="w-10 h-10 rounded-full border border-slate-200 dark:border-slate-700 flex items-center justify-center bg-white dark:bg-slate-800 shadow-sm"><ShieldCheck className="w-5 h-5 text-blue-500" /></div>
-                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Collabo<br/>Assured</span>
+                      <span className="text-[11px] font-medium leading-tight text-slate-600 dark:text-slate-400">Collabo<br/>Assured</span>
                     </div>
                   </div>
 
                   {selectedProduct.description && <ProductDescription key={selectedProduct.id} text={selectedProduct.description} />}
 
                   {(() => {
-                    let specs = [];
-                    if (Array.isArray(selectedProduct.specifications)) {
-                      specs = selectedProduct.specifications;
-                    } else if (typeof selectedProduct.specifications === 'string') {
-                      try {
-                        const parsed = JSON.parse(selectedProduct.specifications);
-                        if (Array.isArray(parsed)) specs = parsed;
-                        else specs = Object.entries(parsed).map(([name, value]) => ({name, value}));
-                      } catch {
-                        specs = selectedProduct.specifications.split('\n').filter(s => s.includes(':')).map(s => {
-                          const [name, ...val] = s.split(':');
-                          return {name: name.trim(), value: val.join(':').trim()};
-                        });
-                      }
-                    }
-                    if (!specs || specs.length === 0) return null;
+                    // SKU and barcode are the seller's internal codes, so shoppers don't see them
+                    const specs = customerSpecs(selectedProduct.specifications);
+                    if (specs.length === 0) return null;
                     return (
                       <div className="space-y-2">
-                        <h4 className="text-sm font-black text-slate-900 dark:text-white">Specifications</h4>
+                        <h4 className={SECTION_TITLE}>Specifications</h4>
                         <dl className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800 text-[13.5px] leading-relaxed">
                           {specs.map((spec, idx) => (
                             <div key={idx} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-3.5 py-2 odd:bg-slate-50/70 dark:odd:bg-slate-800/40">
-                              <dt className="text-slate-500 dark:text-slate-400">{spec.name || spec.key}</dt>
+                              <dt className="text-slate-500 dark:text-slate-400">{spec.name}</dt>
                               <dd className="font-medium text-slate-800 dark:text-slate-100 [overflow-wrap:anywhere]">{spec.value}</dd>
                             </div>
                           ))}
@@ -5291,13 +5312,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     }
                     if (!qaList || qaList.length === 0) return null;
                     return (
-                      <div className="space-y-2 mt-4">
-                        <h4 className="font-black text-[11px] text-slate-400 uppercase tracking-widest">Questions & Answers</h4>
-                        <div className="space-y-3">
+                      <div className="space-y-2">
+                        <h4 className={SECTION_TITLE}>Questions & answers</h4>
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 text-[13.5px] leading-relaxed">
                           {qaList.map((qa, idx) => (
-                            <div key={idx} className="bg-slate-50 dark:bg-slate-800 rounded-xl p-3 border border-slate-100 dark:border-slate-700/50">
-                              <p className="text-[13px] font-extrabold text-slate-800 dark:text-white pb-1.5 border-b border-slate-200 dark:border-slate-700 mb-1.5 flex gap-1"><span className="text-blue-500">Q:</span> <span>{qa.q}</span></p>
-                              <p className="text-[13px] font-semibold text-slate-600 dark:text-slate-300 flex gap-1"><span className="text-slate-400">A:</span> <span>{qa.a}</span></p>
+                            <div key={idx} className="px-3.5 py-2.5 space-y-0.5">
+                              <p className="font-semibold text-slate-800 dark:text-slate-100 flex gap-1.5"><span className="text-slate-400 shrink-0">Q:</span><span>{qa.q}</span></p>
+                              <p className="text-slate-600 dark:text-slate-300 flex gap-1.5"><span className="text-slate-400 shrink-0">A:</span><span>{qa.a}</span></p>
                             </div>
                           ))}
                         </div>
@@ -5358,21 +5379,22 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               <div className="bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 rounded-[28px] shadow-sm overflow-hidden">
                   {/* Header */}
                   <div className="flex items-center justify-between px-6 pt-6 pb-4">
-                    <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">Ratings & Reviews</h3>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white">Ratings & Reviews</h3>
                     {isLoggedIn && user?.user_type !== 'influencer' && !customerReviews.some(r => r.username === user.username) && customerOrders.some(o => o.items?.some(it => it.product_details?.id === selectedProduct?.id || it.product === selectedProduct?.id)) && (
                       <button onClick={() => document.getElementById('write-review-section')?.scrollIntoView({ behavior: 'smooth' })} className="text-xs font-bold text-white bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 dark:hover:bg-slate-600 px-4 py-2 rounded-lg transition-colors">Rate Product</button>
                     )}
                   </div>
 
-                  {/* Rating summary row */}
+                  {/* Rating summary row — only once the product has been rated */}
+                  {(Number(selectedProduct.reviewsCount) > 0 || customerReviews.length > 0) && (
                   <div className="flex items-start gap-6 px-6 pb-5 border-b border-slate-100 dark:border-slate-800">
                     <div className="text-center shrink-0 min-w-[80px]">
                       <div className="flex items-center justify-center gap-1.5">
-                        <span className="text-[40px] font-black leading-none text-slate-900 dark:text-white">{selectedProduct.rating}</span>
+                        <span className="text-[40px] font-bold leading-none text-slate-900 dark:text-white">{Number(selectedProduct.rating || 0).toFixed(1)}</span>
                         <Star className="w-6 h-6 fill-green-600 text-green-600" />
                       </div>
-                      <p className="text-[11px] text-slate-400 font-semibold mt-1">{selectedProduct.reviewsCount} Ratings &</p>
-                      <p className="text-[11px] text-slate-400 font-semibold">{customerReviews.length} Reviews</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{Number(selectedProduct.reviewsCount) || 0} {Number(selectedProduct.reviewsCount) === 1 ? 'rating' : 'ratings'} &</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{customerReviews.length} {customerReviews.length === 1 ? 'review' : 'reviews'}</p>
                     </div>
                     <div className="flex-1 space-y-2 pt-1">
                       {[5,4,3,2,1].map(star => {
@@ -5390,11 +5412,15 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       })}
                     </div>
                   </div>
+                  )}
 
                   {/* Customer Reviews List */}
                   <div className="px-6 py-4">
                     {customerReviews.length === 0 ? (
-                      <p className="text-sm text-slate-400 font-semibold py-6 text-center">No reviews yet. Be the first!</p>
+                      <div className="py-6 text-center space-y-1">
+                        <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">No reviews yet</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Bought this product? Share your experience to help other shoppers.</p>
+                      </div>
                     ) : (
                       <div className="divide-y divide-slate-100 dark:divide-slate-800">
                         {customerReviews.map((rev) => (
