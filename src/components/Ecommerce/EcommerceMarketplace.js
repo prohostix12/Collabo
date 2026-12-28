@@ -35,6 +35,7 @@ import { getRoundedCategoryIcon } from './CategoryIcons';
 import { useStorefrontListing } from './useStorefrontListing';
 import ProductDescription, { SECTION_TITLE } from './ProductDescription';
 import { customerSpecs } from './productSpecs';
+import { SPOTLIGHT_CARDS, jewelleryCategoryOf, spotlightWindow } from './spotlight';
 import { importInBatches } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
 
@@ -607,12 +608,35 @@ const KoreKartSection = ({ allProducts, setSelectedProduct, setCurrentView, setF
   );
 };
 
-const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentView, setFilterCategory }) => {
-  const jewelleryProducts = allProducts.filter(p => p.category === 'Jewellery');
+const JewellerySpotlightBanner = ({ allProducts, categoryMainOf, setSelectedProduct, setCurrentView, setFilterCategory }) => {
+  // Wait for the category list, so we never look up a stale category name first
+  const treeReady = !!categoryMainOf && Object.keys(categoryMainOf).length > 0;
+  const category = jewelleryCategoryOf(categoryMainOf);
+  const [fetched, setFetched] = useState(null);
   const [startIndex, setStartIndex] = useState(0);
 
+  // Ask the server for this category (its subcategories included) — the home page only
+  // holds the first 1,000 products, which may include few or no jewellery items.
   useEffect(() => {
-    if (jewelleryProducts.length < 2) return;
+    if (!treeReady) return undefined;
+    let cancelled = false;
+    api.get('/ecommerce/products/', { params: { category, page_size: 24, ordering: '-rating,id', in_stock: 'true' } })
+      .then(res => { if (!cancelled) setFetched((res.data.results || res.data || []).map(formatCatalogProduct)); })
+      .catch(() => { if (!cancelled) setFetched(null); });
+    return () => { cancelled = true; };
+  }, [category, treeReady]);
+
+  const jewelleryProducts = useMemo(() => {
+    if (!treeReady) return [];
+    const source = fetched && fetched.length ? fetched
+      : allProducts.filter(p => inCategory(categoryMainOf, p.category, category));
+    const seen = new Set();
+    return source.filter(p => p && !seen.has(p.id) && seen.add(p.id));
+  }, [fetched, allProducts, categoryMainOf, category, treeReady]);
+
+  // Rotate only when there are more products than cards, so a card never repeats.
+  useEffect(() => {
+    if (jewelleryProducts.length <= SPOTLIGHT_CARDS) { setStartIndex(0); return; }
     const interval = setInterval(() => {
       setStartIndex(prev => (prev + 1) % jewelleryProducts.length);
     }, 3500);
@@ -621,10 +645,7 @@ const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentV
 
   if (jewelleryProducts.length === 0) return null;
 
-  // Always show 8 cards (2 rows of 4)
-  const spotlightProducts = Array.from({ length: 8 }, (_, i) => 
-    jewelleryProducts[(startIndex + i) % jewelleryProducts.length]
-  );
+  const spotlightProducts = spotlightWindow(jewelleryProducts, startIndex);
 
   const bgImage = spotlightProducts[0]?.image || jewelleryProducts[0]?.image;
 
@@ -645,7 +666,7 @@ const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentV
           </h3>
           <p className="text-white/80 text-sm sm:text-base lg:text-lg mb-6">Earrings, jhumkas & more — handpicked designs to complete every look.</p>
           <button
-            onClick={() => { setFilterCategory('Jewellery'); setCurrentView('listing'); }}
+            onClick={() => { setFilterCategory(category); setCurrentView('listing'); }}
             className="bg-amber-400 text-slate-950 font-black text-xs sm:text-sm px-7 py-3.5 rounded-xl hover:bg-amber-300 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5 uppercase tracking-wider flex items-center gap-2 w-fit">
             <Gem className="w-4.5 h-4.5" /> Shop Jewellery →
           </button>
@@ -654,9 +675,9 @@ const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentV
         {/* Right side - Product grid (8 products in 2 rows of 4) */}
         <div className="lg:w-[65%] w-full">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-3.5">
-            {spotlightProducts.map((product, idx) => (
+            {spotlightProducts.map((product) => (
               <button
-                key={`${product.id}-${idx}`}
+                key={product.id}
                 onClick={() => { setSelectedProduct(product); setCurrentView('details'); }}
                 className="bg-white/95 dark:bg-slate-800/95 backdrop-blur-md rounded-xl p-3 flex flex-col items-center text-center group hover:shadow-xl transition-all duration-500 hover:-translate-y-1 cursor-pointer border border-white/20 dark:border-slate-700/50"
               >
@@ -665,8 +686,10 @@ const JewellerySpotlightBanner = ({ allProducts, setSelectedProduct, setCurrentV
                 </div>
                 <p className="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-white line-clamp-2 leading-tight mb-1">{product.name}</p>
                 <div className="flex items-center gap-1.5 mt-auto">
-                  <span className="text-sm font-black text-amber-600 dark:text-amber-400">₹{product.discount_price || product.price}</span>
-                  {product.discount_price && <span className="text-[10px] text-slate-400 line-through">₹{product.price}</span>}
+                  <span className="text-sm font-black text-amber-600 dark:text-amber-400">₹{Number(product.discount_price || product.price).toLocaleString('en-IN')}</span>
+                  {Number(product.discount_price) > 0 && Number(product.price) > Number(product.discount_price) && (
+                    <span className="text-[10px] text-slate-400 line-through">₹{Number(product.price).toLocaleString('en-IN')}</span>
+                  )}
                 </div>
               </button>
             ))}
@@ -4068,6 +4091,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             <div>
               <JewellerySpotlightBanner
                 allProducts={allProducts}
+                categoryMainOf={categoryMainOf}
                 setSelectedProduct={setSelectedProduct}
                 setCurrentView={setCurrentView}
                 setFilterCategory={setFilterCategory}
