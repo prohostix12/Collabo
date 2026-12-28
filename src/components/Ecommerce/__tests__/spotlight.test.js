@@ -1,4 +1,4 @@
-import { jewelleryCategoryOf, kidsCategoryOf, isToy, pickSpotlight, spotlightWindow, KIDS_CARDS } from '../spotlight';
+import { jewelleryCategoryOf, kidsCategoryOf, isToy, orderKorean, pickSpotlight, spotlightWindow, KIDS_CARDS } from '../spotlight';
 
 describe('jewelleryCategoryOf', () => {
   it('uses the main category that Jewellery sits under', () => {
@@ -83,5 +83,19 @@ describe('kids banner', () => {
     const list = names.map((name, i) => ({ id: i + 1, name }));
     const picked = pickSpotlight(list, () => 0.999999, isToy, KIDS_CARDS).map(p => p.name);
     expect(picked).toEqual(['Wooden Race Track', 'Solar System Floor Puzzle', 'Remote Control Racing Car Toy', 'Play Dough Set for Kids']);
+  });
+});
+
+describe('orderKorean', () => {
+  it('puts the Korean Products category first, then Korean names, then the rest, each once', () => {
+    const list = [
+      { id: 1, name: 'Pearl Bow Stud Earrings', category: 'Jewellery & Watches' },
+      { id: 2, name: 'Korean Pearl Stud Earrings', category: 'Jewellery & Watches' },
+      { id: 3, name: 'Panda Night Light', category: 'Korean Products' },
+      { id: 2, name: 'Korean Pearl Stud Earrings', category: 'Jewellery & Watches' },
+      { id: 4, name: 'K-Beauty Sheet Mask', category: 'Beauty & Personal Care' },
+      { id: 5, name: 'USB LED Light', category: 'Korean Products' },
+    ];
+    expect(orderKorean(list).map(p => p.id)).toEqual([3, 5, 2, 4, 1]);
   });
 });
