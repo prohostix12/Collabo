@@ -415,9 +415,30 @@ class StoreSettingsSerializer(serializers.ModelSerializer):
             'promo_cards',
             'seller_hub_banner_image',
             'shipping_charge', 'free_shipping_threshold', 'serviceable_pincodes',
+            'referral_points_rate', 'referral_points_first_order_rate', 'referral_points_own_first_order_rate',
+            'referral_points_min_order',
             'updated_at'
         ]
         read_only_fields = ['updated_at', 'deals_cycle_anchor', 'weekly_deals_cycle_anchor']
+
+    def _percent(self, value):
+        if value is not None and not (0 <= value <= 100):
+            raise serializers.ValidationError('Must be between 0 and 100.')
+        return value
+
+    def validate_referral_points_rate(self, value):
+        return self._percent(value)
+
+    def validate_referral_points_first_order_rate(self, value):
+        return self._percent(value)
+
+    def validate_referral_points_own_first_order_rate(self, value):
+        return self._percent(value)
+
+    def validate_referral_points_min_order(self, value):
+        if value is not None and value < 0:
+            raise serializers.ValidationError('Must be 0 or more.')
+        return value
 
 
 class ProductInfluencerMediaSerializer(serializers.ModelSerializer):

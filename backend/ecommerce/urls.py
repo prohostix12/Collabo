@@ -36,7 +36,14 @@ router.register('wishlist', WishlistViewSet, basename='wishlist')
 router.register('referral-links', CustomerReferralLinkViewSet, basename='referral-links')
 router.register('vendors', VendorViewSet, basename='vendors')
 
+from .referral_points_views import my_referral_points, admin_rounds, admin_start_round, admin_ranking, admin_user_entries
+
 urlpatterns = [
+    path('referral-points/', my_referral_points, name='my-referral-points'),
+    path('admin/referral-points/rounds/', admin_rounds, name='admin-referral-rounds'),
+    path('admin/referral-points/rounds/start/', admin_start_round, name='admin-referral-round-start'),
+    path('admin/referral-points/ranking/', admin_ranking, name='admin-referral-ranking'),
+    path('admin/referral-points/users/<int:user_id>/', admin_user_entries, name='admin-referral-user'),
     path('wallet/', WalletView.as_view(), name='wallet'),
     path('wallet/withdraw/', wallet_withdraw, name='wallet-withdraw'),
     path('wallet/payouts/', WalletPayoutHistoryView.as_view(), name='wallet-payouts'),
