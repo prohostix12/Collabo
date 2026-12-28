@@ -218,6 +218,66 @@ export const AppliancesIcon = ({ className = 'w-8 h-8', accentColor = DEFAULT_AC
   </svg>
 );
 
+// 19. Bath, Cleaning & Laundry — rounded washing machine with orange water wave
+export const BathCleaningIcon = ({ className = 'w-8 h-8', accentColor = DEFAULT_ACCENT }) => (
+  <svg {...svgProps(className)}>
+    <rect x="8" y="6.5" width="20" height="23" rx="3" />
+    <path d="M8 11.8H28" />
+    <circle cx="12" cy="9.2" r="1.1" fill={accentColor} stroke="none" />
+    <circle cx="18" cy="20.6" r="5.6" />
+    <path d="M14 21.4C15.4 20 16.8 22.8 18.2 21.4C19.6 20 21 22.6 22 21.4" stroke={accentColor} strokeWidth="2.2" />
+  </svg>
+);
+
+// 20. Car & Motorbike — rounded car with orange wheels
+export const CarMotorbikeIcon = ({ className = 'w-8 h-8', accentColor = DEFAULT_ACCENT }) => (
+  <svg {...svgProps(className)}>
+    <path d="M6 23.2V18.8C6 17.7 6.7 16.7 7.7 16.4L10.4 10.2C10.9 9.1 12 8.4 13.2 8.4H22.8C24 8.4 25.1 9.1 25.6 10.2L28.3 16.4C29.3 16.7 30 17.7 30 18.8V23.2C30 24 29.3 24.7 28.5 24.7H7.5C6.7 24.7 6 24 6 23.2Z" />
+    <path d="M10.2 16.4H25.8" />
+    <circle cx="11.8" cy="25.6" r="3.2" fill={accentColor} stroke="none" />
+    <circle cx="24.2" cy="25.6" r="3.2" fill={accentColor} stroke="none" />
+  </svg>
+);
+
+// 21. Stationery & Office — rounded pencil with orange tip, over a writing line
+export const StationeryOfficeIcon = ({ className = 'w-8 h-8', accentColor = DEFAULT_ACCENT }) => (
+  <svg {...svgProps(className)}>
+    <path d="M9.5 26.5L11 20.8L23.6 8.2C24.6 7.2 26.2 7.2 27.2 8.2L27.8 8.8C28.8 9.8 28.8 11.4 27.8 12.4L15.2 25L9.5 26.5Z" />
+    <path d="M21.4 10.4L25.6 14.6" />
+    <path d="M9.5 26.5L11 20.8L15.2 25L9.5 26.5Z" fill={accentColor} stroke={accentColor} strokeWidth="1.6" />
+    <path d="M19 29.6H28.5" />
+  </svg>
+);
+
+// 22. Pooja, Festive & Gifting — rounded diya (oil lamp) with orange flame
+export const PoojaFestiveIcon = ({ className = 'w-8 h-8', accentColor = DEFAULT_ACCENT }) => (
+  <svg {...svgProps(className)}>
+    <path d="M18 6.8C20.6 9.9 21.6 12.3 21.6 14.1C21.6 16.1 20 17.5 18 17.5C16 17.5 14.4 16.1 14.4 14.1C14.4 12.3 15.4 9.9 18 6.8Z" fill={accentColor} stroke="none" />
+    <path d="M6.5 20.6H29.5C29.5 25.1 24.4 28.6 18 28.6C11.6 28.6 6.5 25.1 6.5 20.6Z" />
+    <path d="M9.6 14.2L11.4 15.6M26.4 14.2L24.6 15.6" stroke={accentColor} strokeWidth="2" />
+  </svg>
+);
+
+// 23. Garden & Outdoor — rounded potted plant with orange pot rim
+export const GardenOutdoorIcon = ({ className = 'w-8 h-8', accentColor = DEFAULT_ACCENT }) => (
+  <svg {...svgProps(className)}>
+    <path d="M11.2 20.4H24.8L23.3 28.2C23.1 29.1 22.3 29.8 21.4 29.8H14.6C13.7 29.8 12.9 29.1 12.7 28.2L11.2 20.4Z" />
+    <path d="M9.8 20.4H26.2" stroke={accentColor} strokeWidth="2.8" />
+    <path d="M18 20.4V12.4" />
+    <path d="M18 14.6C18 10.7 20.8 8 25 8C25 11.9 22.2 14.6 18 14.6Z" />
+    <path d="M18 16.8C18 13.4 15.6 11.2 11.8 11.2C11.8 14.6 14.2 16.8 18 16.8Z" />
+  </svg>
+);
+
+// 24. Everyday Essentials — rounded shopping bag with orange handle and a tick
+export const EverydayEssentialsIcon = ({ className = 'w-8 h-8', accentColor = DEFAULT_ACCENT }) => (
+  <svg {...svgProps(className)}>
+    <path d="M9.5 13.5H26.5L25.4 27.4C25.3 28.6 24.3 29.5 23.1 29.5H12.9C11.7 29.5 10.7 28.6 10.6 27.4L9.5 13.5Z" />
+    <path d="M14 13.5V11.6C14 9.4 15.8 7.6 18 7.6C20.2 7.6 22 9.4 22 11.6V13.5" stroke={accentColor} strokeWidth="2.6" />
+    <path d="M14.6 21.4L17 23.8L21.6 19.2" />
+  </svg>
+);
+
 // 18. All / Default — rounded 2x2 grid with orange top-right tile
 export const AllCategoriesIcon = ({ className = 'w-8 h-8', accentColor = DEFAULT_ACCENT }) => (
   <svg {...svgProps(className)}>
@@ -252,6 +312,13 @@ export const ROUNDED_LINE_CAT_ICONS = {
   'Sports': SportsIcon,
   'Books': BooksIcon,
   'Appliances': AppliancesIcon,
+  // Exact names only, so no other category's icon changes.
+  'Bath, Cleaning & Laundry': BathCleaningIcon,
+  'Car & Motorbike': CarMotorbikeIcon,
+  'Stationery & Office': StationeryOfficeIcon,
+  'Pooja, Festive & Gifting': PoojaFestiveIcon,
+  'Garden & Outdoor': GardenOutdoorIcon,
+  'Everyday Essentials': EverydayEssentialsIcon,
 };
 
 export const getRoundedCategoryIcon = (name) => {
