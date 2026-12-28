@@ -35,6 +35,7 @@ import { getRoundedCategoryIcon } from './CategoryIcons';
 import { useStorefrontListing } from './useStorefrontListing';
 import ProductDescription, { SECTION_TITLE } from './ProductDescription';
 import { customerSpecs } from './productSpecs';
+import ProductImageZoom from './ProductImageZoom';
 import { SPOTLIGHT_CARDS, jewelleryCategoryOf, pickSpotlight, spotlightWindow } from './spotlight';
 import { importInBatches } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
@@ -4812,7 +4813,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       ))}
                     </div>
                   )}
-                  <div className="flex-1 relative bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 rounded-[32px] overflow-hidden aspect-[5/4] flex items-center justify-center p-6 shadow-sm">
+                  <div data-zoom-anchor className="flex-1 relative bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 rounded-[32px] overflow-hidden aspect-[5/4] flex items-center justify-center p-6 shadow-sm">
                     <div className="absolute top-4 right-4 flex flex-col gap-2 z-10">
                       <button onClick={() => toggleWishlist(selectedProduct)} className="w-9 h-9 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-sm hover:shadow-md transition-all" title="Add to Wishlist">
                         <Heart className={`w-4 h-4 ${wishlist.includes(selectedProduct.id) ? 'fill-rose-500 text-rose-500' : 'text-slate-400'}`} />
@@ -4824,9 +4825,11 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     <button onClick={() => handleReferProduct(selectedProduct)} disabled={referLoading} className="absolute bottom-4 right-4 z-10 flex items-center gap-1.5 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-black px-4 py-2 rounded-full shadow-sm hover:shadow-md transition-all" title="Refer & Earn">
                       <Gift className="w-3.5 h-3.5" /> Refer
                     </button>
-                    <img loading="lazy" src={activeDetailImage} alt={selectedProduct.name} className="max-h-full object-cover rounded-2xl" />
+                    {/* Hover to zoom on desktop (like Amazon/Flipkart); click or tap for full view */}
+                    <ProductImageZoom src={activeDetailImage} alt={selectedProduct.name} className="max-h-full object-cover rounded-2xl" onOpen={() => setLightboxImage(activeDetailImage)} />
                   </div>
                 </div>
+                <p className="hidden lg:block text-center text-xs text-slate-400 mt-2">Roll over image to zoom in · click for full view</p>
                 {displayImages && displayImages.length > 1 && (
                   <div className="grid grid-cols-2 gap-4 pt-4">
                     {displayImages.filter(img => img !== activeDetailImage).map((img, idx) => (
