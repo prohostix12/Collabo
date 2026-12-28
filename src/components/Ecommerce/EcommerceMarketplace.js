@@ -33,6 +33,7 @@ import DiscoverySections from './DiscoverySections';
 import SponsoredProducts from '../Ads/SponsoredProducts';
 import { getRoundedCategoryIcon } from './CategoryIcons';
 import { useStorefrontListing } from './useStorefrontListing';
+import ProductDescription from './ProductDescription';
 import { importInBatches } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
 
@@ -5247,7 +5248,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     </div>
                   </div>
 
-                  {selectedProduct.description && <p className="text-[13px] text-slate-500 dark:text-slate-400 leading-relaxed font-semibold">{selectedProduct.description}</p>}
+                  {selectedProduct.description && <ProductDescription key={selectedProduct.id} text={selectedProduct.description} />}
 
                   {(() => {
                     let specs = [];
