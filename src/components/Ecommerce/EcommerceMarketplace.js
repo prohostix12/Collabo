@@ -5233,10 +5233,11 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     </div>
                   )}
 
-                  {selectedProduct.seller_info && (
+                  {/* Only what the seller wrote — warranty and return terms differ per product */}
+                  {selectedProduct.seller_info && String(selectedProduct.seller_info).trim() && (
                     <div className="flex items-center gap-3 p-3 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50/50 dark:bg-slate-800/20">
                       <div className="w-8 h-8 rounded-full bg-white dark:bg-slate-800 flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700 shadow-sm"><ShieldCheck className="w-4 h-4 text-blue-500" /></div>
-                      <p className="text-[12px] font-semibold text-slate-600 dark:text-slate-300 leading-snug flex-1">This product comes with a standard warranty of 6 months. {selectedProduct.seller_info}</p>
+                      <p className="text-[13px] text-slate-600 dark:text-slate-300 leading-snug flex-1">{selectedProduct.seller_info}</p>
                     </div>
                   )}
 
