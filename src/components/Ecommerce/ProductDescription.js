@@ -107,7 +107,7 @@ const Block = ({ block }) => {
           {block.items.map((it, i) => (
             <div key={i} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-3.5 py-2 odd:bg-slate-50/70 dark:odd:bg-slate-800/40">
               <dt className="text-slate-500 dark:text-slate-400">{it.key}</dt>
-              <dd className="font-semibold text-slate-800 dark:text-slate-100">{it.value}</dd>
+              <dd className="font-medium text-slate-800 dark:text-slate-100 [overflow-wrap:anywhere]">{it.value}</dd>
             </div>
           ))}
         </dl>

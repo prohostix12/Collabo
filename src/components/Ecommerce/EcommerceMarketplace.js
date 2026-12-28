@@ -5269,15 +5269,15 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     if (!specs || specs.length === 0) return null;
                     return (
                       <div className="space-y-2">
-                        <h4 className="font-black text-sm text-slate-400 uppercase tracking-widest">Specifications</h4>
-                        <div className="grid grid-cols-2 gap-4 text-base">
+                        <h4 className="text-sm font-black text-slate-900 dark:text-white">Specifications</h4>
+                        <dl className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800 text-[13.5px] leading-relaxed">
                           {specs.map((spec, idx) => (
-                            <div key={idx} className="min-w-0 flex flex-col gap-1 border-b border-slate-100 dark:border-slate-800 pb-2">
-                              <span className="text-slate-400 font-bold">{spec.name || spec.key}</span>
-                              <span className="font-extrabold text-lg text-slate-800 dark:text-slate-200 [overflow-wrap:anywhere]">{spec.value}</span>
+                            <div key={idx} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-3.5 py-2 odd:bg-slate-50/70 dark:odd:bg-slate-800/40">
+                              <dt className="text-slate-500 dark:text-slate-400">{spec.name || spec.key}</dt>
+                              <dd className="font-medium text-slate-800 dark:text-slate-100 [overflow-wrap:anywhere]">{spec.value}</dd>
                             </div>
                           ))}
-                        </div>
+                        </dl>
                       </div>
                     );
                   })()}
