@@ -56,3 +56,19 @@ class OrderAdmin(admin.ModelAdmin):
     list_filter = ('status', 'payment_status')
     search_fields = ('order_id', 'user__username')
     actions = [send_bulk_offer]
+
+
+from .models import ReferralPointEntry, ReferralRound
+
+
+@admin.register(ReferralRound)
+class ReferralRoundAdmin(admin.ModelAdmin):
+    list_display = ('number', 'started_at', 'ended_at', 'started_by')
+
+
+@admin.register(ReferralPointEntry)
+class ReferralPointEntryAdmin(admin.ModelAdmin):
+    list_display = ('earner', 'buyer', 'order', 'kind', 'status', 'points', 'round', 'flagged', 'created_at')
+    list_filter = ('status', 'kind', 'flagged', 'round')
+    search_fields = ('earner__username', 'earner__email', 'buyer__username', 'order__order_id')
+    readonly_fields = [f.name for f in ReferralPointEntry._meta.fields]

@@ -868,6 +868,13 @@ class StoreSettings(models.Model):
     # Shipping
     shipping_charge = models.PositiveIntegerField(default=99, help_text="Flat shipping fee in INR charged per order")
     free_shipping_threshold = models.PositiveIntegerField(default=500, help_text="Order subtotal (INR) above which shipping is free")
+    # Referral points (see ecommerce/referral_points.py). Changing these affects only orders placed afterwards.
+    referral_points_rate = models.DecimalField(max_digits=5, decimal_places=2, default=10,
+        help_text="Points as a % of a referred buyer's order value, for orders above the minimum")
+    referral_points_first_order_rate = models.DecimalField(max_digits=5, decimal_places=2, default=20,
+        help_text="Points % for the referred buyer's first-ever order, if it is above the minimum")
+    referral_points_min_order = models.DecimalField(max_digits=10, decimal_places=2, default=500,
+        help_text="An order must be above this value (INR) to earn referral points")
     serviceable_pincodes = models.JSONField(default=list, blank=True, help_text="List of deliverable PIN codes. Empty = deliver everywhere.")
 
     # Platform Commission (DB-backed for transactional atomicity & multi-instance consistency)
@@ -1036,3 +1043,55 @@ class StockAlert(models.Model):
 
     def __str__(self):
         return f"StockAlert(product={self.product_id}, variant={self.variant_id}, user={self.user_id}, notified={bool(self.notified_at)})"
+
+class ReferralRound(models.Model):
+    """A referral-points competition round. Admin starts a new round to reset the ranking;
+    ended rounds keep their final results. Exactly one round is open (ended_at is null)."""
+    number = models.PositiveIntegerField(unique=True)
+    started_at = models.DateTimeField(default=timezone.now)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    started_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        ordering = ['-number']
+
+    def __str__(self):
+        return f"Referral round {self.number}"
+
+
+class ReferralPointEntry(models.Model):
+    """One line of the referral-points ledger: points a referrer (earner) gets from an order
+    of someone they referred (buyer). Points are not money. A round's total is the sum of its
+    confirmed entries; pending entries (order not delivered yet) have no round."""
+    KIND_CHOICES = (
+        ('first_order', 'First order bonus'),
+        ('order', 'Order'),
+        ('reversal', 'Order returned'),
+    )
+    STATUS_CHOICES = (
+        ('pending', 'Pending'),
+        ('confirmed', 'Confirmed'),
+        ('cancelled', 'Cancelled'),
+    )
+    earner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='referral_point_entries')
+    buyer = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    order = models.ForeignKey(Order, on_delete=models.SET_NULL, null=True, blank=True, related_name='referral_point_entries')
+    round = models.ForeignKey(ReferralRound, on_delete=models.PROTECT, null=True, blank=True, related_name='entries')
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    order_value = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    rate = models.DecimalField(max_digits=5, decimal_places=2, default=0, help_text="% used, fixed when the order was placed")
+    points = models.DecimalField(max_digits=12, decimal_places=2)
+    reverses = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True, related_name='reversals')
+    flagged = models.BooleanField(default=False, help_text="Buyer may be the referrer (same phone or delivery address)")
+    flag_reason = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['round', 'status', 'earner'])]
+
+    def __str__(self):
+        return f"{self.points} referral points for {self.earner_id} ({self.kind}, {self.status})"
+
