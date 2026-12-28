@@ -95,3 +95,22 @@ test('"Name :-" markers become headings', () => {
     { type: 'paragraph', text: 'mini bottle, water bottle' },
   ]);
 });
+
+test('a section name glued onto the next sentence is split off', () => {
+  expect(parseDescription('• Soft, non-glare light that improves safety Materials & careThis outdoor light is built with sturdy plastic.')).toEqual([
+    { type: 'list', items: [{ label: '', text: 'Soft, non-glare light that improves safety' }] },
+    { type: 'heading', text: 'Materials & care' },
+    { type: 'paragraph', text: 'This outdoor light is built with sturdy plastic.' },
+  ]);
+  // ordinary words are never split
+  expect(parseDescription('Take good care of the panel.')).toEqual([{ type: 'paragraph', text: 'Take good care of the panel.' }]);
+});
+
+test('an "a-" inside a word is not an answer marker', () => {
+  expect(parseDescription('Q: Is it ultra-soft and BPA-free? A: Yes, both.')).toEqual([
+    { type: 'faq', items: [{ q: 'Is it ultra-soft and BPA-free?', a: 'Yes, both.' }] },
+  ]);
+  expect(parseDescription('Q1. What material?A. Microfibre.')).toEqual([
+    { type: 'faq', items: [{ q: 'What material?', a: 'Microfibre.' }] },
+  ]);
+});
