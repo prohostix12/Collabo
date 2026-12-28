@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -25,10 +25,15 @@ import DatePicker, { yearsAgoStr } from '../Ads/DatePicker';
 import DeleteAccountModal from '../Layout/DeleteAccountModal';
 import DeviceManagementModal from '../Layout/DeviceManagementModal';
 import VendorManagement from '../Dashboard/VendorManagement';
+import VariantManagerModal from '../Dashboard/VariantManagerModal';
+import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, downloadProductsExport } from '../Dashboard/ProductPanels';
 import WeeklyBestDealsSection from './WeeklyBestDealsSection';
 import DiscoverySections from './DiscoverySections';
 import SponsoredProducts from '../Ads/SponsoredProducts';
 import { getRoundedCategoryIcon } from './CategoryIcons';
+import { useStorefrontListing } from './useStorefrontListing';
+import { importInBatches } from '../../services/bulkImport';
+import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
 
 const CATEGORIES = [
   { name: 'All', icon: '🌟' },
@@ -47,6 +52,42 @@ const CATEGORIES = [
 ];
 
 const BRANDS = [];
+
+// "Name: Value" lines for the product form, or JSON when lines could not hold the same data.
+const specsToText = (specs) => {
+  if (typeof specs === 'string') return specs;
+  const fits = Array.isArray(specs) && specs.every(s => s && s.name && !/[:\n]/.test(s.name) && !/\n/.test(String(s.value ?? '')));
+  return fits ? specs.map(s => `${s.name}: ${s.value ?? ''}`).join('\n') : JSON.stringify(specs || []);
+};
+
+// Question/answer rows for the product form. `value` is a JSON array of {q, a}.
+const QaRowsEditor = ({ value, onChange, inputClass }) => {
+  let rows = [];
+  try { const parsed = JSON.parse(value || '[]'); if (Array.isArray(parsed)) rows = parsed; } catch { /* start empty */ }
+  if (rows.length === 0) rows = [{ q: '', a: '' }];
+  const save = (next) => onChange(JSON.stringify(next));
+  const update = (i, field, val) => save(rows.map((r, idx) => (idx === i ? { ...r, [field]: val } : r)));
+  return (
+    <div className="space-y-2 mt-1">
+      {rows.map((row, i) => (
+        <div key={i} className="flex gap-2">
+          <div className="flex-1">
+            <input type="text" value={row.q || ''} onChange={e => update(i, 'q', e.target.value)} placeholder="Question" className={inputClass} />
+            <input type="text" value={row.a || ''} onChange={e => update(i, 'a', e.target.value)} placeholder="Answer" className={inputClass} />
+          </div>
+          <button type="button" title="Remove question" onClick={() => save(rows.filter((_, idx) => idx !== i))}
+            className="self-start p-2 text-gray-400 hover:text-red-600 transition-colors">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      ))}
+      <button type="button" onClick={() => save([...rows, { q: '', a: '' }])}
+        className="flex items-center gap-1 text-xs font-semibold text-orange-600 hover:underline">
+        <Plus className="w-3.5 h-3.5" /> Add question
+      </button>
+    </div>
+  );
+};
 
 // Keyword → emoji guesses for auto-suggesting a new category's icon as the admin types its name.
 // Longer/more specific keywords are listed first so "home improvement" doesn't match "home" first.
@@ -67,6 +108,16 @@ const CATEGORY_ICON_KEYWORDS = [
   ['gift', '🎁'], ['korean', '🇰🇷'], ['accessor', '🎒'], ['luggage', '🧳'], ['travel', '🧳'],
   ['art', '🎨'], ['craft', '✂️'], ['music', '🎵'], ['festival', '🎉'],
 ];
+// An API product in the shape the storefront's product cards use.
+const formatCatalogProduct = (p) => ({
+  ...p,
+  discountPrice: Number(p.discount_price),
+  discountPercent: p.discount_percent,
+  reviewsCount: p.reviews_count,
+  purchaseCount: p.purchase_count || 0,
+  price: Number(p.price),
+});
+
 const guessCategoryIcon = (name) => {
   const n = (name || '').trim().toLowerCase();
   if (!n) return '📦';
@@ -815,7 +866,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   }, [user]);
   const [productsList, setProductsList] = useState([]);
   const [sellerProducts, setSellerProducts] = useState([]);
-  const [selectedCatalogIds, setSelectedCatalogIds] = useState([]);
+  const [togglingActiveId, setTogglingActiveId] = useState(null);
+  const [variantManagerProduct, setVariantManagerProduct] = useState(null);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [bulkPriceDelta, setBulkPriceDelta] = useState('');
   const [bulkStockDelta, setBulkStockDelta] = useState('');
@@ -1031,7 +1083,23 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [filterDiscount, setFilterDiscount] = useState(0);
   const [filterInStock, setFilterInStock] = useState(false);
   const [filterFreeDelivery, setFilterFreeDelivery] = useState(false);
+  const [listingSearch, setListingSearch] = useState('');
   const [sortBy, setSortBy] = useState('trending');
+  // Category, search and filter results come from the server a page at a time, so every
+  // product in the catalogue can be found (the home page keeps using a sample).
+  const listing = useStorefrontListing({
+    enabled: currentView === 'listing' || currentView === 'categories',
+    format: formatCatalogProduct,
+    filters: {
+      category: filterCategory, brand: filterBrand, minPrice: filterMinPrice, maxPrice: filterPrice,
+      minRating: filterRating, inStock: filterInStock, minDiscount: filterDiscount,
+      freeDelivery: filterFreeDelivery, sortBy, search: listingSearch,
+    },
+  });
+  useEffect(() => {
+    const t = setTimeout(() => setListingSearch(searchQuery.trim()), 350);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   const [showMobileFilter, setShowMobileFilter] = useState(false);
 
   // Checkout & Interactive Timeline States
@@ -1054,10 +1122,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [supportPriority, setSupportPriority] = useState('medium');
   const [supportSubmitting, setSupportSubmitting] = useState(false);
   const [confirmModal, setConfirmModal] = useState(null);
-  const [catalogSearch, setCatalogSearch] = useState('');
-  const [catalogVendorFilter, setCatalogVendorFilter] = useState('');
-  const [catalogStatusFilter, setCatalogStatusFilter] = useState('all');
   const [showAddProductForm, setShowAddProductForm] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
 
   const fetchSupportTickets = async () => {
     if (!user) return;
@@ -1148,10 +1214,16 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   // dump the admin back on the overview tab.
   const [adminView, setAdminView] = useState(() => {
     try { return localStorage.getItem('admin_view_tab') || 'overview'; } catch { return 'overview'; }
-  }); // overview | products | orders | categories | brands | store-settings | affiliates | tickets | broadcast
+  }); // overview | products | inventory | orders | categories | brands | store-settings | affiliates | tickets | broadcast
   useEffect(() => {
     try { localStorage.setItem('admin_view_tab', adminView); } catch { /* ignore */ }
   }, [adminView]);
+  // The admin Products and Inventory pages ask the server for one page at a time, so every
+  // product is reachable however many there are.
+  const catalogSellerId = user && !(user.is_staff || user.user_type === 'admin') ? user.id : null;
+  const catalogList = useProductList({ enabled: !!user && currentView === 'dashboard' && adminView === 'products', sellerId: catalogSellerId });
+  const stockList = useInventoryList({ enabled: !!user && currentView === 'dashboard' && adminView === 'inventory', sellerId: catalogSellerId });
+  const { selectedProductIds: selectedCatalogIds, setSelectedProductIds: setSelectedCatalogIds } = catalogList;
   const [broadcastMessage, setBroadcastMessage] = useState('');
   const [broadcastTarget, setBroadcastTarget] = useState('all'); // 'all' | 'buyers' | 'sellers'
   const [broadcastSending, setBroadcastSending] = useState(false);
@@ -1340,6 +1412,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   // Categories and Brands dynamic list states
   const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   const [categoriesList, setCategoriesList] = useState([]);
+  // Main categories with their subcategories, and name -> main category name.
+  const categoryTree = useMemo(() => buildCategoryTree(categoriesList), [categoriesList]);
+  const categoryMainOf = useMemo(() => mainCategoryOf(categoryTree), [categoryTree]);
+  const catFlyout = useCategoryFlyout();
+  const [newCatParent, setNewCatParent] = useState('');
+  const [catSearch, setCatSearch] = useState('');
   const [brandsList, setBrandsList] = useState([]);
   const [dynamicCategories, setDynamicCategories] = useState([{ name: 'All', icon: '🌟' }]);
   const [dynamicBrands, setDynamicBrands] = useState(BRANDS);
@@ -1364,19 +1442,43 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [myOrdersTab, setMyOrdersTab] = useState('orders'); // 'orders' | 'buy-again'
   const [bulkFile, setBulkFile] = useState(null);
   const [bulkStock, setBulkStock] = useState('10');
+  const [bulkCategory, setBulkCategory] = useState('');
+  const [bulkProgress, setBulkProgress] = useState(null);
   const [bulkPreview, setBulkPreview] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkFilter, setBulkFilter] = useState('all');
 
-  const closeBulkUpload = () => { setShowBulkUpload(false); setBulkFile(null); setBulkPreview(null); setBulkBusy(false); setBulkFilter('all'); };
+  const closeBulkUpload = () => { setShowBulkUpload(false); setBulkFile(null); setBulkCategory(''); setBulkPreview(null); setBulkBusy(false); setBulkFilter('all'); };
 
   const sendBulkCsv = async (dryRun) => {
     if (!bulkFile) { showToast('Choose a CSV file first', 'error'); return; }
+    const stock = bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0));
+    // A previewed file is imported in batches, with progress, so big files don't time out.
+    if (!dryRun && bulkPreview?.upload_id) {
+      setBulkBusy(true);
+      setBulkProgress({ done: 0, total: bulkPreview.total_groups || bulkPreview.new_count, created: 0 });
+      try {
+        const r = await importInBatches({ preview: bulkPreview, defaultStock: stock, defaultCategory: bulkCategory, onProgress: setBulkProgress });
+        const msg = `Imported ${r.created.toLocaleString('en-IN')} product${r.created === 1 ? '' : 's'}${r.errors.length ? ` (${r.errors.length} could not be saved)` : ''}`;
+        showToast(msg, r.errors.length ? 'error' : 'success');
+        refreshCatalog(); fetchCategoriesAndBrands();
+        closeBulkUpload();
+      } catch (err) {
+        const done = err.partial?.created || 0;
+        showToast(`${err.response?.data?.error || 'The import stopped'}. ${done.toLocaleString('en-IN')} products were imported; upload the same file again to add the rest (products already added are skipped).`, 'error');
+        refreshCatalog(); fetchCategoriesAndBrands();
+      } finally {
+        setBulkBusy(false);
+        setBulkProgress(null);
+      }
+      return;
+    }
     setBulkBusy(true);
     try {
       const form = new FormData();
       form.append('file', bulkFile);
-      form.append('default_stock', bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0)));
+      form.append('default_stock', stock);
+      if (bulkCategory) form.append('default_category', bulkCategory);
       if (dryRun) form.append('dry_run', 'true');
       const res = await api.post('/ecommerce/products/import-csv/', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
       if (dryRun) {
@@ -1417,7 +1519,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   // Add Product states
   const [newProdName, setNewProdName] = useState('');
   const [newProdPrice, setNewProdPrice] = useState('');
-  const [newProdCategory, setNewProdCategory] = useState('Electronics');
+  const [newProdCategory, setNewProdCategory] = useState('');
   const [newProdBrand, setNewProdBrand] = useState('');
   const [newProdDiscountPrice, setNewProdDiscountPrice] = useState('');
   const [newProdRating, setNewProdRating] = useState('4.5');
@@ -1571,7 +1673,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       const catResponse = await api.get('/ecommerce/categories/?page_size=1000');
       const catData = Array.isArray(catResponse.data) ? catResponse.data : (catResponse.data.results || []);
       setCategoriesList(catData);
-      setDynamicCategories([{ name: 'All', icon: '🌟' }, ...catData]);
+      setDynamicCategories([{ name: 'All', icon: '🌟' }, ...buildCategoryTree(catData)]);
       setCategoriesLoaded(true);
       
       const brandResponse = await api.get('/ecommerce/brands/?page_size=1000');
@@ -1729,7 +1831,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   useEffect(() => {
     let filtered = allProducts;
     if (filterCategory && filterCategory !== 'All') {
-      filtered = filtered.filter(p => p.category === filterCategory);
+      filtered = filtered.filter(p => inCategory(categoryMainOf, p.category, filterCategory));
     }
     if (filterBrand && filterBrand !== 'All') {
       filtered = filtered.filter(p => p.brand === filterBrand);
@@ -1759,7 +1861,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allProducts, filterCategory, filterBrand, filterMinPrice, filterPrice, filterRating, filterInStock]);
+  }, [allProducts, filterCategory, categoryMainOf, filterBrand, filterMinPrice, filterPrice, filterRating, filterInStock]);
 
   // Sync / fetch seller's products (admins see all products; sellers see only their own)
   const fetchSellerProducts = async () => {
@@ -1794,20 +1896,20 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     setEditProdPrice(p.price);
     setEditProdDiscountPrice(p.discount_price || p.price);
     setEditProdRating(p.rating || '4.5');
-    setEditProdReviewsCount(p.reviewsCount || '10');
+    setEditProdReviewsCount(p.reviewsCount ?? p.reviews_count ?? '10');
     setEditProdImage(p.image);
     setEditProdImages(Array.isArray(p.images) ? [...p.images] : []);
     setEditProdDescription(p.description || '');
-    setEditProdStock(p.stock || '10');
-    setEditProdShippingCharge(p.product_shipping_charge || '49');
+    setEditProdStock(p.stock ?? '10');
+    setEditProdShippingCharge(p.product_shipping_charge ?? '0');
     setEditProdDelivery(p.delivery || 'Free delivery by Tomorrow');
-    setEditProdCommissionRate(p.commission_rate || '10');
+    setEditProdCommissionRate(p.commission_rate ?? '10');
     setEditProdLinkDiscount(p.link_discount_percent ?? '0');
     setEditProdSellerInfo(p.seller_info || '');
     setEditProdSellAs(p.sell_as_collabo == null ? '' : String(p.sell_as_collabo));
     setEditProdHighlights(Array.isArray(p.highlights) ? p.highlights.join('\n') : (p.highlights || ''));
     setEditProdOffers(Array.isArray(p.offers) ? p.offers.join('\n') : (p.offers || ''));
-    setEditProdSpecifications(typeof p.specifications === 'string' ? p.specifications : JSON.stringify(p.specifications || {}));
+    setEditProdSpecifications(specsToText(p.specifications));
     setEditProdAttributes(Object.entries(p.attributes || {}).map(([k, v]) => `${k}: ${v}`).join('\n'));
     setEditProdQaSection(typeof p.qa_section === 'string' ? p.qa_section : JSON.stringify(p.qa_section || []));
     setEditProdColors(Array.isArray(p.colors) ? p.colors.map(c => `${c.name}|${c.image}`).join('\n') : '');
@@ -2186,7 +2288,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   }, []);
 
   useEffect(() => {
-    fetchProducts();
+    // Each refetch is a large request, so wait until typing pauses instead of sending one per letter.
+    const t = setTimeout(fetchProducts, searchQuery ? 500 : 0);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchQuery]);
 
@@ -2475,27 +2579,224 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       .filter(Boolean)
   ).size;
 
-  // Status badge shown in the product table — derived purely from existing fields
-  // (status/is_active/stock), no backend changes needed.
-  const productDisplayStatus = (p) => {
-    if (p.status === 'pending') return { label: 'Draft', cls: 'bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300' };
-    if (p.status === 'rejected') return { label: 'Rejected', cls: 'bg-rose-50 text-rose-600 dark:bg-rose-900/20 dark:text-rose-400' };
-    if (p.is_active === false) return { label: 'Inactive', cls: 'bg-rose-50 text-rose-600 dark:bg-rose-900/20 dark:text-rose-400' };
-    if (Number(p.stock) === 0) return { label: 'Out of Stock', cls: 'bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400' };
-    return { label: 'Published', cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/20 dark:text-emerald-400' };
+  const refreshCatalog = () => { fetchSellerProducts(); fetchProducts(); catalogList.reload(); stockList.reload(); };
+
+  const closeProductForm = () => { setEditingProduct(null); setShowAddProductForm(false); };
+
+  const openNewProductForm = () => {
+    setNewProdName('');
+    setNewProdPrice('');
+    setNewProdCategory('');
+    setNewProdBrand('');
+    setNewProdDiscountPrice('');
+    setNewProdRating('4.5');
+    setNewProdReviewsCount('10');
+    setNewProdImage('');
+    setNewProdImages([]);
+    setNewProdDescription('');
+    setNewProdStock('10');
+    setNewProdShippingCharge('49');
+    setNewProdDelivery('Free delivery by Tomorrow');
+    setNewProdVendor('');
+    setNewProdReturnPolicy('');
+    setNewProdSellAs('');
+    setNewProdCommissionRate('10');
+    setNewProdLinkDiscount('0');
+    setNewProdSellerInfo('');
+    setNewProdHighlights('');
+    setNewProdOffers('');
+    setNewProdSpecifications('');
+    setNewProdAttributes('');
+    setNewProdQaSection('');
+    setNewProdColors('');
+    setColorVariantNameDraft('');
+    setEditingProduct(null);
+    setAdminView('products');
+    setShowAddProductForm(true);
   };
 
-  const exportCatalogCsv = (rows) => {
-    const header = ['ID', 'Name', 'Category', 'Price', 'Sell Price', 'Stock', 'Status'];
-    const lines = rows.map(p => [
-      p.id, `"${(p.name || '').replace(/"/g, '""')}"`, p.category, p.price, p.discountPrice, p.stock, productDisplayStatus(p).label,
-    ].join(','));
-    const csv = [header.join(','), ...lines].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'catalog-export.csv'; a.click();
-    URL.revokeObjectURL(url);
+  const saveCatalogProduct = async (e) => {
+    e.preventDefault();
+    const [nameVal, priceVal, categoryVal] = editingProduct
+      ? [editProdName, editProdPrice, editProdCategory]
+      : [newProdName, newProdPrice, newProdCategory];
+    if (!nameVal.trim() || !priceVal || !categoryVal) {
+      showToast('Product name, category and price are required', 'error');
+      return;
+    }
+    setSavingProduct(true);
+    try {
+      const parseSpecs = (val) => {
+        if (!val) return [];
+        if (typeof val !== 'string') return val;
+        try { 
+          const parsed = JSON.parse(val); 
+          if (Array.isArray(parsed)) return parsed;
+          return Object.entries(parsed).map(([name, value]) => ({name, value}));
+        } catch {
+          return val.split('\n').filter(s => s.includes(':')).map(s => {
+            const [k, ...v] = s.split(':');
+            return { name: k.trim(), value: v.join(':').trim() };
+          });
+        }
+      };
+      const parseAttrs = (val) => {
+        if (!val) return {};
+        if (typeof val !== 'string') return val;
+        return val.split('\n').filter(s => s.includes(':')).reduce((acc, s) => {
+          const [k, ...v] = s.split(':');
+          const key = k.trim();
+          const value = v.join(':').trim();
+          if (key && value) acc[key] = value;
+          return acc;
+        }, {});
+      };
+      const parseQa = (val) => {
+        if (!val) return [];
+        if (typeof val !== 'string') return val;
+        try { return JSON.parse(val).filter(r => r.q?.trim() && r.a?.trim()); } catch { return []; }
+      };
+      const parseColors = (val) => {
+        if (!val) return [];
+        if (typeof val !== 'string') return val;
+        return val.split('\n').filter(s => s.includes('|')).map(s => {
+          const [name, ...img] = s.split('|');
+          return { name: name.trim(), image: img.join('|').trim() };
+        }).filter(c => c.name && c.image);
+      };
+
+      if (editingProduct) {
+        // Update Product Details
+        await api.patch(`/ecommerce/products/${editingProduct.id}/`, {
+          name: editProdName,
+          category: editProdCategory,
+          brand: editProdBrand,
+          price: Number(editProdPrice),
+          discount_price: editProdDiscountPrice ? Number(editProdDiscountPrice) : Number(editProdPrice),
+          rating: Number(editProdRating),
+          reviews_count: Number(editProdReviewsCount),
+          description: editProdDescription,
+          image: editProdImage,
+          images: editProdImages,
+          stock: Number(editProdStock),
+          product_shipping_charge: Number(editProdShippingCharge) || 0,
+          delivery: editProdDelivery,
+          commission_rate: Number(editProdCommissionRate),
+          link_discount_percent: Number(editProdLinkDiscount),
+          seller_info: editProdSellerInfo,
+          vendor: editProdVendor || null,
+          return_policy: editProdReturnPolicy,
+          sell_as_collabo: editProdSellAs === '' ? null : editProdSellAs === 'true',
+          highlights: editProdHighlights.split('\n').filter(s=>s.trim()),
+          offers: editProdOffers.split('\n').filter(s=>s.trim()),
+          specifications: parseSpecs(editProdSpecifications),
+          attributes: parseAttrs(editProdAttributes),
+          qa_section: parseQa(editProdQaSection),
+          colors: parseColors(editProdColors)
+        });
+      } else {
+        // Add Product Details
+        await api.post('/ecommerce/products/', {
+          name: newProdName,
+          category: newProdCategory,
+          brand: newProdBrand,
+          price: Number(newProdPrice),
+          discount_price: newProdDiscountPrice ? Number(newProdDiscountPrice) : Number(newProdPrice),
+          rating: Number(newProdRating),
+          reviews_count: Number(newProdReviewsCount),
+          description: newProdDescription || `Premium listed product: ${newProdName}`,
+          image: newProdImage || '',
+          images: newProdImages,
+          stock: Number(newProdStock),
+          product_shipping_charge: Number(newProdShippingCharge) || 0,
+          delivery: newProdDelivery || 'Free delivery by Tomorrow',
+          vendor: newProdVendor || null,
+          sell_as_collabo: newProdSellAs === '' ? null : newProdSellAs === 'true',
+          return_policy: newProdReturnPolicy,
+          commission_rate: Number(newProdCommissionRate),
+          link_discount_percent: Number(newProdLinkDiscount),
+          seller_info: newProdSellerInfo,
+          highlights: newProdHighlights.split('\n').filter(s=>s.trim()),
+          offers: newProdOffers.split('\n').filter(s=>s.trim()),
+          specifications: parseSpecs(newProdSpecifications),
+          attributes: parseAttrs(newProdAttributes),
+          qa_section: parseQa(newProdQaSection),
+          colors: parseColors(newProdColors)
+        });
+      }
+      showToast(editingProduct ? 'Product updated' : 'Product published');
+      closeProductForm();
+      refreshCatalog();
+    } catch (err) {
+      console.error("Error saving product:", err);
+      const data = err.response?.data;
+      showToast(data ? (typeof data === 'object' ? JSON.stringify(data) : data) : 'Failed to save product details', 'error');
+    } finally {
+      setSavingProduct(false);
+    }
+  };
+
+  const toggleCatalogActive = async (p) => {
+    setTogglingActiveId(p.id);
+    try {
+      await api.post(`/ecommerce/products/${p.id}/toggle-active/`);
+      showToast(p.is_active === false ? 'Listing activated' : 'Listing deactivated');
+      refreshCatalog();
+    } catch (err) {
+      console.error("Error toggling product visibility:", err);
+      showToast("Failed to update listing visibility", 'error');
+    } finally {
+      setTogglingActiveId(null);
+    }
+  };
+
+  const deleteCatalogProduct = (p) => setConfirmModal({
+    title: 'Delete Listing',
+    message: `Delete "${p.name}"? This can't be undone.`,
+    confirmText: 'Delete',
+    confirmColor: 'bg-rose-500 hover:bg-rose-600',
+    onConfirm: async () => {
+      setConfirmModal(null);
+      try {
+        await api.delete(`/ecommerce/products/${p.id}/`);
+        setSelectedCatalogIds(prev => prev.filter(id => id !== p.id));
+        refreshCatalog();
+      } catch (err) {
+        console.error("Error deleting product:", err);
+        showToast(err.response?.data?.error || "Failed to delete product", 'error');
+      }
+    },
+  });
+
+  const deleteSelectedCatalogProducts = () => setConfirmModal({
+    title: 'Delete Listings',
+    message: `Delete ${selectedCatalogIds.length} selected listing(s)? This can't be undone.`,
+    confirmText: 'Delete',
+    confirmColor: 'bg-rose-500 hover:bg-rose-600',
+    onConfirm: async () => {
+      setConfirmModal(null);
+      const failures = [];
+      for (const id of selectedCatalogIds) {
+        try {
+          await api.delete(`/ecommerce/products/${id}/`);
+        } catch (err) {
+          console.error('Delete failed', id, err);
+          failures.push(err.response?.data?.error || `Product #${id} could not be deleted`);
+        }
+      }
+      if (failures.length > 0) {
+        showToast(`${failures.length} listing(s) could not be deleted: ${failures[0]}${failures.length > 1 ? ` (+${failures.length - 1} more)` : ''}`, 'error');
+      }
+      setSelectedCatalogIds([]);
+      refreshCatalog();
+    },
+  });
+
+  // Copies a stock change into the lists already on screen instead of reloading the whole catalog.
+  const applyStockChange = (updated) => {
+    const patch = (list) => list.map(p => (p.id === updated.id ? { ...p, stock: updated.stock } : p));
+    setSellerProducts(patch);
+    setAllProducts(patch);
   };
 
   // Dynamic monthly chart calculations (last 6 months)
@@ -2538,17 +2839,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   };
 
   const monthlyRevenueData = getMonthlyRevenueData();
-
-  // Filter products logic
-  const filteredProducts = productsList
-    .filter(p => filterDiscount === 0 || (p.discountPercent || 0) >= filterDiscount)
-    .filter(p => !filterFreeDelivery || (p.delivery || '').toLowerCase().includes('free'))
-    .sort((a, b) => {
-      if (sortBy === 'low-high') return a.discountPrice - b.discountPrice;
-      if (sortBy === 'high-low') return b.discountPrice - a.discountPrice;
-      if (sortBy === 'rating') return b.rating - a.rating;
-      return b.rating - a.rating;
-    });
 
   const updateCartItemQuantity = async (itemId, newQuantity) => {
     try {
@@ -2977,7 +3267,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                 {dynamicCategories.map((cat, idx) => (
                   <button
                     key={idx}
-                    onClick={() => { setFilterCategory(cat.name); setCurrentView('listing'); }}
+                    {...(cat.name !== 'All' ? catFlyout.triggerProps(cat) : {})}
+                    onClick={() => { catFlyout.dismiss(); setFilterCategory(cat.name); setCurrentView('listing'); }}
                     className="flex-shrink-0 px-1 sm:px-2.5 py-1 group"
                   >
                     <span className="text-[9px] sm:text-[11px] font-semibold text-slate-600 dark:text-slate-400 whitespace-nowrap group-hover:text-orange-500 border-b-2 border-transparent group-hover:border-orange-500 pb-0.5 transition-colors">{cat.name}</span>
@@ -2990,6 +3281,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
           </div>
         </>
       )}
+
+      <CategoryFlyout state={catFlyout} onPick={(name) => { setFilterCategory(name); setCurrentView('listing'); }} />
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-4 space-y-4 py-2">
@@ -3018,7 +3311,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       return (
                         <button
                           key={idx}
-                          onClick={() => { setFilterCategory(cat.name); setCurrentView('listing'); }}
+                          {...catFlyout.triggerProps(cat)}
+                          onClick={() => { catFlyout.dismiss(); setFilterCategory(cat.name); setCurrentView('listing'); }}
                           className="flex flex-col items-center group flex-shrink-0 md:flex-1 md:min-w-0 snap-center w-[64px] md:w-auto"
                         >
                           <div className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center transition-transform duration-200 group-hover:scale-110">
@@ -3796,8 +4090,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             {(() => {
               const categoryImages = {};
               allProducts.forEach(p => {
-                if (!categoryImages[p.category]) categoryImages[p.category] = [];
-                if (p.image) categoryImages[p.category].push(p.image);
+                const key = categoryMainOf[p.category] || p.category;
+                if (!categoryImages[key]) categoryImages[key] = [];
+                if (p.image) categoryImages[key].push(p.image);
               });
               const registeredCats = dynamicCategories.filter(c => c.name !== 'All' && categoryImages[c.name] && categoryImages[c.name].length > 0);
               if (registeredCats.length === 0) return null;
@@ -3923,7 +4218,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             {/* Top Category Strip (Flipkart-style) — shrinks once pinned by scroll */}
             <div className="sticky top-0 z-20 shrink-0 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 shadow-sm">
               <div className={`flex overflow-x-auto hide-scrollbar transition-all duration-200 ${isCatPageStripCompact ? 'gap-2 px-3 py-1.5' : 'gap-3 px-3 py-2.5'}`}>
-                {['All', ...categoriesList.map(c => c.name)].filter(cat => cat === 'All' || allProducts.some(p => (p.category || '').toLowerCase() === (cat || '').toLowerCase())).map((cat, idx) => {
+                {['All', ...categoryTree.map(c => c.name)].map((cat, idx) => {
                   const { Icon } = getCatIcon(cat);
                   return (
                     <button
@@ -3931,13 +4226,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       onClick={() => setFilterCategory(cat)}
                       className={`flex flex-col items-center shrink-0 transition-all duration-200 ${isCatPageStripCompact ? 'gap-0.5 w-10' : 'gap-1 w-14'}`}
                     >
-                      <div className={`rounded-full flex items-center justify-center transition-all duration-200 ${isCatPageStripCompact ? 'w-7 h-7' : 'w-11 h-11'} ${filterCategory === cat ? 'bg-orange-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-[#1B2741] dark:text-slate-200'}`}>
+                      <div className={`rounded-full flex items-center justify-center transition-all duration-200 ${isCatPageStripCompact ? 'w-7 h-7' : 'w-11 h-11'} ${(categoryMainOf[filterCategory] || filterCategory) === cat ? 'bg-orange-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-[#1B2741] dark:text-slate-200'}`}>
                         <Icon
                           className={`transition-all duration-200 ${isCatPageStripCompact ? 'w-4 h-4' : 'w-6 h-6'}`}
-                          accentColor={filterCategory === cat ? '#FFF3E0' : '#F97316'}
+                          accentColor={(categoryMainOf[filterCategory] || filterCategory) === cat ? '#FFF3E0' : '#F97316'}
                         />
                       </div>
-                      <span className={`text-center font-bold leading-tight line-clamp-2 transition-all duration-200 ${isCatPageStripCompact ? 'text-[6px]' : 'text-[8px]'} ${filterCategory === cat ? 'text-orange-600 dark:text-orange-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                      <span className={`text-center font-bold leading-tight line-clamp-2 transition-all duration-200 ${isCatPageStripCompact ? 'text-[6px]' : 'text-[8px]'} ${(categoryMainOf[filterCategory] || filterCategory) === cat ? 'text-orange-600 dark:text-orange-400' : 'text-slate-500 dark:text-slate-400'}`}>
                         {cat}
                       </span>
                     </button>
@@ -3946,10 +4241,28 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               </div>
             </div>
 
+            {(() => {
+              const openMain = categoryTree.find(c => c.name === (categoryMainOf[filterCategory] || filterCategory));
+              if (!openMain || openMain.subcategories.length === 0) return null;
+              return (
+                <div className="shrink-0 flex gap-2 overflow-x-auto hide-scrollbar px-3 py-2 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+                  {[{ id: 'all', name: openMain.name, label: 'All' }, ...openMain.subcategories].map(sub => (
+                    <button
+                      key={sub.id}
+                      onClick={() => setFilterCategory(sub.name)}
+                      className={`shrink-0 px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${filterCategory === sub.name ? 'bg-orange-500 border-orange-500 text-white' : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}`}
+                    >
+                      {sub.label || sub.name}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+
             {/* Product Grid */}
             <div className="flex-1 overflow-y-auto hide-scrollbar pb-24">
               <div className="grid grid-cols-2 gap-2 sm:gap-3 p-3">
-                 {productsList.filter(p => filterCategory === 'All' || p.category === filterCategory).map(prod => (
+                 {listing.items.map(prod => (
                     <div 
                       key={prod.id} 
                       onClick={() => { setSelectedProduct(prod); setCurrentView('details'); }}
@@ -3984,6 +4297,19 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       </div>
                     </div>
                  ))}
+              </div>
+              <div ref={listing.sentinelRef} className="flex flex-col items-center gap-2 py-4 text-[11px] font-semibold text-slate-500">
+                {listing.loading ? (
+                  <span className="w-5 h-5 border-2 border-slate-200 border-t-orange-500 rounded-full animate-spin" />
+                ) : listing.error ? (
+                  <button onClick={listing.retry} className="font-bold text-orange-600">Couldn't load products. Try again</button>
+                ) : listing.items.length === 0 ? (
+                  <span>No products here yet</span>
+                ) : listing.hasMore ? (
+                  <button onClick={listing.loadMore} className="bg-slate-950 text-white font-bold py-2 px-4 rounded-xl">Load more</button>
+                ) : (
+                  <span>{listing.count.toLocaleString('en-IN')} products</span>
+                )}
               </div>
             </div>
           </div>
@@ -4030,16 +4356,31 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                 {/* Category */}
                 <div className="space-y-2">
                   <h4 className="font-black text-[10px] text-slate-400 uppercase tracking-widest">Category</h4>
-                  <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                  <div className="space-y-1 max-h-96 overflow-y-auto pr-1">
                     {dynamicCategories.map((cat, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => setFilterCategory(cat.name)}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center justify-between transition-colors ${filterCategory === cat.name ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 font-extrabold' : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400'}`}
-                      >
-                        <span>{cat.name}</span>
-                        {filterCategory === cat.name && <Check className="w-3.5 h-3.5 text-orange-500" />}
-                      </button>
+                      <React.Fragment key={idx}>
+                        <button
+                          onClick={() => setFilterCategory(cat.name)}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold flex items-center justify-between transition-colors ${filterCategory === cat.name ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 font-extrabold' : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400'}`}
+                        >
+                          <span>{cat.name}</span>
+                          {filterCategory === cat.name && <Check className="w-3.5 h-3.5 text-orange-500" />}
+                        </button>
+                        {cat.subcategories?.length > 0 && categoryMainOf[filterCategory] === cat.name && (
+                          <div className="ml-3 pl-2 border-l border-slate-200 dark:border-slate-700 space-y-0.5 py-0.5">
+                            {cat.subcategories.map(sub => (
+                              <button
+                                key={sub.id}
+                                onClick={() => setFilterCategory(sub.name)}
+                                className={`w-full text-left px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center justify-between transition-colors ${filterCategory === sub.name ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400' : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400'}`}
+                              >
+                                <span className="truncate">{sub.name}</span>
+                                {filterCategory === sub.name && <Check className="w-3 h-3 text-orange-500 shrink-0" />}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </React.Fragment>
                     ))}
                   </div>
                 </div>
@@ -4195,7 +4536,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   </button>
                   {isAdminUser && (
                     <span className="text-[10px] sm:text-xs font-bold text-slate-500">
-                      <span className="text-slate-950 dark:text-white font-extrabold">{filteredProducts.length}</span> Products
+                      <span className="text-slate-950 dark:text-white font-extrabold">{listing.count.toLocaleString('en-IN')}</span> Products
                     </span>
                   )}
                 </div>
@@ -4242,9 +4583,10 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               <SponsoredProducts placement="listing" limit={4} category={filterCategory && filterCategory !== 'All' ? filterCategory : ''} onOpen={openAdProduct} />
 
               {/* Grid of Product Cards */}
-              {filteredProducts.length > 0 ? (
+              {listing.items.length > 0 ? (
+                <>
                 <div className="grid grid-cols-3 sm:grid-cols-3 lg:grid-cols-3 gap-2 sm:gap-6">
-                  {filteredProducts.map((prod) => (
+                  {listing.items.map((prod) => (
                     <div 
                       key={prod.id} 
                       className="bg-white dark:bg-slate-900 rounded-[28px] border border-slate-200/50 dark:border-slate-800/50 p-4 relative group hover:shadow-xl hover:border-slate-300 dark:hover:border-slate-700 transition-all"
@@ -4342,6 +4684,23 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     </div>
                   ))}
                 </div>
+                <div ref={listing.sentinelRef} className="flex flex-col items-center gap-2 py-6 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  <span>Showing {listing.items.length.toLocaleString('en-IN')} of {listing.count.toLocaleString('en-IN')} products</span>
+                  {listing.loading ? (
+                    <span className="w-5 h-5 border-2 border-slate-200 border-t-orange-500 rounded-full animate-spin" />
+                  ) : listing.error ? (
+                    <button onClick={listing.retry} className="font-bold text-orange-600 hover:underline">Couldn't load more. Try again</button>
+                  ) : listing.hasMore && (
+                    <button onClick={listing.loadMore} className="bg-slate-950 hover:bg-slate-900 dark:bg-slate-800 text-white font-bold text-xs py-2.5 px-5 rounded-xl transition-colors">Load more</button>
+                  )}
+                </div>
+                </>
+              ) : listing.loading || (listing.error && !listing.count) ? (
+                <div className="flex justify-center py-16">
+                  {listing.error
+                    ? <button onClick={listing.retry} className="text-xs font-bold text-orange-600 hover:underline">Couldn't load products. Try again</button>
+                    : <span className="w-6 h-6 border-2 border-slate-200 border-t-orange-500 rounded-full animate-spin" />}
+                </div>
               ) : (
                 <div className="bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 p-12 rounded-[32px] text-center max-w-sm mx-auto space-y-4 shadow-sm">
                   <div className="w-14 h-14 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mx-auto text-slate-400">
@@ -4395,6 +4754,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
               <button onClick={() => setCurrentView('home')} className="hover:text-orange-500">Home</button>
               <ChevronRight className="w-3 h-3" />
+              {categoryMainOf[selectedProduct.category] && categoryMainOf[selectedProduct.category] !== selectedProduct.category && (
+                <>
+                  <button onClick={() => { setFilterCategory(categoryMainOf[selectedProduct.category]); setCurrentView('listing'); }} className="hover:text-orange-500">{categoryMainOf[selectedProduct.category]}</button>
+                  <ChevronRight className="w-3 h-3" />
+                </>
+              )}
               <button onClick={() => { setFilterCategory(selectedProduct.category); setCurrentView('listing'); }} className="hover:text-orange-500">{selectedProduct.category}</button>
               <ChevronRight className="w-3 h-3" />
               <span className="truncate max-w-xs dark:text-slate-200">{selectedProduct.name}</span>
@@ -7501,7 +7866,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
                 {[
                   { id: 'overview', label: 'Metrics', icon: BarChart3 },
-                  { id: 'products', label: 'Inventories', icon: Package },
+                  { id: 'products', label: 'Products', icon: LayoutGrid },
+                  { id: 'inventory', label: 'Inventory', icon: Package },
                   { id: 'orders', label: 'Orders', icon: ShoppingBag },
                   ...(user?.is_staff || user?.user_type === 'admin' ? [
                     { id: 'vendors', label: 'Vendors', icon: Store },
@@ -7526,7 +7892,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         }
                         setAdminView(tab.id);
                       }}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
                         isActive
                           ? 'bg-slate-950 text-white dark:bg-slate-800 dark:text-white shadow-sm'
                           : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -7606,432 +7972,299 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               </div>
             )}
 
-            {/* INVENTORY */}
-            {adminView === 'products' && (
-              <div className="space-y-6">
-                {/* Dashboard stat cards */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  {[
-                    { title: 'Total Products', value: sellerProducts.length.toLocaleString(), change: 'Last 7 days', icon: Package, color: 'text-violet-500' },
-                    { title: 'Total Revenue', value: `₹${sellerRevenue.toLocaleString()}`, change: 'Last 7 days', icon: TrendingUp, color: 'text-emerald-500' },
-                    { title: 'Total Orders', value: sellerOrders.length.toLocaleString(), change: 'Last 7 days', icon: ShoppingBag, color: 'text-cyan-500' },
-                    { title: 'Customers', value: sellerCustomerCount.toLocaleString(), change: 'Last 7 days', icon: Users, color: 'text-amber-500' },
-                  ].map((stat, idx) => (
-                    <div key={idx} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 rounded-xl space-y-2.5 shadow-sm hover:shadow-md transition-all">
-                      <div className="flex justify-between items-center">
-                        <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-widest">{stat.title}</span>
-                        <stat.icon className={`w-3.5 h-3.5 ${stat.color}`} />
-                      </div>
-                      <div className="space-y-0.5">
-                        <h3 className="text-lg font-bold dark:text-white">{stat.value}</h3>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">{stat.change}</p>
-                      </div>
+            {/* ADD / EDIT PRODUCT: a full page, like the seller dashboard */}
+            {adminView === 'products' && (showAddProductForm || editingProduct) && (() => {
+              const inputClass = 'w-full mt-1 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-900 dark:text-white bg-white dark:bg-gray-900 focus:outline-none focus:ring-1 focus:ring-orange-400';
+              const labelClass = 'text-[11px] font-semibold text-gray-500 uppercase tracking-wide';
+              const cardClass = 'border border-gray-200 dark:border-gray-700 rounded-xl p-4 space-y-3';
+              const headingClass = 'text-sm font-bold text-gray-900 dark:text-white';
+              const field = (editValue, setEdit, newValue, setNew) => ({
+                value: editingProduct ? editValue : newValue,
+                onChange: (e) => (editingProduct ? setEdit : setNew)(e.target.value),
+              });
+              const mainImage = editingProduct ? editProdImage : newProdImage;
+              const category = editingProduct ? editProdCategory : newProdCategory;
+              return (
+                <form onSubmit={saveCatalogProduct} className="bg-gray-50 dark:bg-gray-900 rounded-2xl border border-slate-200/80 dark:border-gray-700 overflow-hidden">
+                  <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800">
+                    <h2 className="text-lg font-bold text-gray-900 dark:text-white">{editingProduct ? 'Edit Product' : 'Add New Product'}</h2>
+                    <div className="flex items-center gap-2">
+                      <button type="button" onClick={closeProductForm}
+                        className="px-4 py-2 text-sm font-medium text-gray-600 bg-gray-100 dark:bg-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-200 transition-colors">
+                        Cancel
+                      </button>
+                      <button type="submit" disabled={savingProduct}
+                        className="px-4 py-2 text-sm font-semibold text-white bg-orange-600 hover:bg-orange-700 rounded-lg disabled:opacity-50 transition-colors">
+                        {savingProduct ? 'Saving...' : editingProduct ? 'Save Changes' : 'Publish Product'}
+                      </button>
                     </div>
-                  ))}
-                </div>
+                  </div>
 
-              <div className={`grid grid-cols-1 ${(showAddProductForm || editingProduct) ? 'lg:grid-cols-12 gap-8' : ''}`}>
-
-                {/* Add/Edit product Form */}
-                {(showAddProductForm || editingProduct) && (
-                <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 p-6 rounded-3xl space-y-4 shadow-sm">
-                  <h3 className="font-black text-xs uppercase tracking-wider dark:text-white flex items-center gap-2">
-                    <PlusCircle className="w-4 h-4 text-orange-500" />
-                    <span>{editingProduct ? 'Edit Catalog Entry' : 'New Catalog Entry'}</span>
-                    {editingProduct && <span className="text-[10px] font-black text-orange-500 bg-orange-50 dark:bg-orange-900/20 px-2 py-0.5 rounded-lg">#{[...sellerProducts].sort((a, b) => a.id - b.id).findIndex(p => p.id === editingProduct.id) + 1}</span>}
-                  </h3>
-                  
-                  <div className="space-y-3.5 text-xs max-h-[600px] overflow-y-auto pr-1">
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-450 dark:text-slate-400">Item Name</label>
-                      <input 
-                        type="text" 
-                        value={editingProduct ? editProdName : newProdName}
-                        onChange={(e) => editingProduct ? setEditProdName(e.target.value) : setNewProdName(e.target.value)}
-                        placeholder="e.g. AuraPure Humidifier 2" 
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Brand (Optional)</label>
-                        <input
-                          type="text"
-                          value={editingProduct ? editProdBrand : newProdBrand}
-                          onChange={(e) => editingProduct ? setEditProdBrand(e.target.value) : setNewProdBrand(e.target.value)}
-                          placeholder="e.g. Samsung, Nike (optional)"
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Category Selection</label>
-                        <select 
-                          value={editingProduct ? editProdCategory : newProdCategory}
-                          onChange={(e) => editingProduct ? setEditProdCategory(e.target.value) : setNewProdCategory(e.target.value)}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs"
-                        >
-                          {dynamicCategories.slice(1).map((cat, idx) => (
-                            <option key={idx} value={cat.name}>{cat.name}</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Retail Price (INR)</label>
-                        <input 
-                          type="number" 
-                          value={editingProduct ? editProdPrice : newProdPrice}
-                          onChange={(e) => editingProduct ? setEditProdPrice(e.target.value) : setNewProdPrice(e.target.value)}
-                          placeholder="4999" 
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Discount Price (INR)</label>
-                        <input 
-                          type="number" 
-                          value={editingProduct ? editProdDiscountPrice : newProdDiscountPrice}
-                          onChange={(e) => editingProduct ? setEditProdDiscountPrice(e.target.value) : setNewProdDiscountPrice(e.target.value)}
-                          placeholder="3999" 
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Rating (0-5)</label>
-                        <input 
-                          type="number" 
-                          step="0.1" 
-                          value={editingProduct ? editProdRating : newProdRating}
-                          onChange={(e) => editingProduct ? setEditProdRating(e.target.value) : setNewProdRating(e.target.value)}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Vendor</label>
-                        <select
-                          value={editingProduct ? editProdVendor : newProdVendor}
-                          onChange={(e) => handleVendorChange(e, !!editingProduct)}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-normal text-sm"
-                        >
-                          <option value="">Select Vendor (Optional)</option>
-                          {vendorsList.map(v => (
-                            <option key={v.id} value={v.id}>{v.name}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {(user?.is_staff || user?.user_type === 'admin') && (
-                        <div className="space-y-1">
-                          <label className="font-bold text-slate-450 dark:text-slate-400">Seller shown to buyers</label>
-                          <select
-                            value={editingProduct ? editProdSellAs : newProdSellAs}
-                            onChange={(e) => (editingProduct ? setEditProdSellAs : setNewProdSellAs)(e.target.value)}
-                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-normal text-sm"
-                          >
-                            <option value="">Follow the vendor's setting</option>
-                            <option value="true">Sold by CollaboKart</option>
-                            <option value="false">Show the real seller</option>
+                  <div className="p-6 space-y-5">
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+                      {/* Column 1: Product Details */}
+                      <div className={cardClass}>
+                        <h3 className={headingClass}>Product Details</h3>
+                        <div>
+                          <label className={labelClass}>Product Name</label>
+                          <input type="text" {...field(editProdName, setEditProdName, newProdName, setNewProdName)} className={inputClass} />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Description</label>
+                          <textarea rows={5} {...field(editProdDescription, setEditProdDescription, newProdDescription, setNewProdDescription)} className={inputClass} />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Product Type (Category)</label>
+                          <select aria-label="Category" {...field(editProdCategory, setEditProdCategory, newProdCategory, setNewProdCategory)} className={inputClass}>
+                            <option value="">Select...</option>
+                            {category && !categoriesList.some(c => c.name === category) && <option value={category}>{category}</option>}
+                            <CategoryOptions categories={categoriesList} />
                           </select>
                         </div>
-                      )}
-
-                      <div className="space-y-1 lg:col-span-2">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Return Policy</label>
-                        <textarea
-                          value={editingProduct ? editProdReturnPolicy : newProdReturnPolicy}
-                          onChange={(e) => editingProduct ? setEditProdReturnPolicy(e.target.value) : setNewProdReturnPolicy(e.target.value)}
-                          rows="2"
-                          placeholder="e.g. 7 Days Replacement Policy"
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-sm resize-none"
-                        />
+                        <div>
+                          <label className={labelClass}>Brand (optional)</label>
+                          <input type="text" {...field(editProdBrand, setEditProdBrand, newProdBrand, setNewProdBrand)} className={inputClass} />
+                        </div>
+                        <div>
+                          <label className={labelClass}>Vendor (optional)</label>
+                          <select value={editingProduct ? editProdVendor : newProdVendor} onChange={(e) => handleVendorChange(e, !!editingProduct)} className={inputClass}>
+                            <option value="">Select...</option>
+                            {vendorsList.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+                          </select>
+                        </div>
+                        {(user?.is_staff || user?.user_type === 'admin') && (
+                          <div>
+                            <label className={labelClass}>Seller shown to buyers</label>
+                            <select {...field(editProdSellAs, setEditProdSellAs, newProdSellAs, setNewProdSellAs)} className={inputClass}>
+                              <option value="">Follow the vendor's setting</option>
+                              <option value="true">Sold by CollaboKart</option>
+                              <option value="false">Show the real seller</option>
+                            </select>
+                          </div>
+                        )}
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Stock</label>
-                        <input
-                          type="number"
-                          value={editingProduct ? editProdStock : newProdStock}
-                          onChange={(e) => editingProduct ? setEditProdStock(e.target.value) : setNewProdStock(e.target.value)}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Shipping Charge (₹)</label>
-                        <input
-                          type="number"
-                          value={editingProduct ? editProdShippingCharge : newProdShippingCharge}
-                          onChange={(e) => editingProduct ? setEditProdShippingCharge(e.target.value) : setNewProdShippingCharge(e.target.value)}
-                          placeholder="0 for free shipping"
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                        />
-                        <p className="text-[9px] text-slate-400">Free shipping on orders above ₹{storeSettings.free_shipping_threshold ?? 500}</p>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Link Discount %</label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={editingProduct ? editProdLinkDiscount : newProdLinkDiscount}
-                          onChange={(e) => editingProduct ? setEditProdLinkDiscount(e.target.value) : setNewProdLinkDiscount(e.target.value)}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between items-center">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Main Image URL</label>
-                        <span className="text-[10px] text-slate-400 font-bold">Or upload file</span>
-                      </div>
-                      <div className="flex gap-2">
-                        <input 
-                          type="text" 
-                          value={editingProduct ? editProdImage : newProdImage}
-                          onChange={(e) => editingProduct ? setEditProdImage(e.target.value) : setNewProdImage(e.target.value)}
-                          placeholder="Image URL"
-                          className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs"
-                        />
-                        <label className="cursor-pointer bg-slate-950 hover:bg-slate-900 text-white font-black text-xs px-4 rounded-xl flex items-center justify-center transition-colors">
-                          <span>Browse</span>
-                          <input 
-                            type="file" 
-                            accept="image/*"
-                            onChange={(e) => {
-                              const file = e.target.files[0];
-                              if (file) {
-                                const reader = new FileReader();
-                                reader.onloadend = () => {
-                                  if (editingProduct) {
-                                    setEditProdImage(reader.result);
-                                  } else {
-                                    setNewProdImage(reader.result);
-                                  }
-                                };
-                                reader.readAsDataURL(file);
-                              }
-                            }}
-                            className="hidden" 
-                          />
-                        </label>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className="flex justify-between items-center">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Sub Images</label>
-                        <span className="text-[10px] text-slate-400 font-bold">{(editingProduct ? editProdImages : newProdImages).length} added</span>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {(editingProduct ? editProdImages : newProdImages).map((img, i) => (
-                          <div key={i} className="relative group">
-                            <img loading="lazy" src={img} alt={`Sub ${i+1}`} className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700" />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (editingProduct) {
-                                  setEditProdImages(prev => prev.filter((_, idx) => idx !== i));
-                                } else {
-                                  setNewProdImages(prev => prev.filter((_, idx) => idx !== i));
+                      {/* Column 2: Media */}
+                      <div className={cardClass}>
+                        <h3 className={headingClass}>Media</h3>
+                        <div className="aspect-square w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 flex items-center justify-center overflow-hidden">
+                          {mainImage ? (
+                            <img src={mainImage} alt="Main preview" className="w-full h-full object-contain" />
+                          ) : (
+                            <span className="text-xs text-gray-400">No image yet</span>
+                          )}
+                        </div>
+                        <div className="flex gap-2">
+                          <input type="text" {...field(editProdImage, setEditProdImage, newProdImage, setNewProdImage)} placeholder="Main image URL..." className={inputClass} />
+                          <label className="mt-1 cursor-pointer bg-gray-900 hover:bg-gray-800 text-white font-semibold text-xs px-4 rounded-lg flex items-center justify-center transition-colors shrink-0">
+                            <Upload className="w-3.5 h-3.5 mr-1.5" /> Browse
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => {
+                                const file = e.target.files[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onloadend = () => {
+                                    if (editingProduct) {
+                                      setEditProdImage(reader.result);
+                                    } else {
+                                      setNewProdImage(reader.result);
+                                    }
+                                  };
+                                  reader.readAsDataURL(file);
                                 }
                               }}
-                              className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                            >
-                              <X className="w-2.5 h-2.5" />
-                            </button>
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                        <div className="space-y-2">
+                          <label className={labelClass}>Additional images ({(editingProduct ? editProdImages : newProdImages).length})</label>
+                          <div className="flex flex-wrap gap-2">
+                            {(editingProduct ? editProdImages : newProdImages).map((img, i) => (
+                              <div key={i} className="relative group">
+                                <img loading="lazy" src={img} alt={`Sub ${i+1}`} className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (editingProduct) {
+                                      setEditProdImages(prev => prev.filter((_, idx) => idx !== i));
+                                    } else {
+                                      setNewProdImages(prev => prev.filter((_, idx) => idx !== i));
+                                    }
+                                  }}
+                                  className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                                >
+                                  <X className="w-2.5 h-2.5" />
+                                </button>
+                              </div>
+                            ))}
+                            <label className="w-14 h-14 rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center cursor-pointer hover:border-orange-400 transition-colors">
+                              <Plus className="w-5 h-5 text-slate-400" />
+                              <input
+                                type="file"
+                                accept="image/*"
+                                multiple
+                                onChange={(e) => {
+                                  const files = Array.from(e.target.files);
+                                  files.forEach(file => {
+                                    const reader = new FileReader();
+                                    reader.onloadend = () => {
+                                      if (editingProduct) {
+                                        setEditProdImages(prev => [...prev, reader.result]);
+                                      } else {
+                                        setNewProdImages(prev => [...prev, reader.result]);
+                                      }
+                                    };
+                                    reader.readAsDataURL(file);
+                                  });
+                                  e.target.value = '';
+                                }}
+                                className="hidden"
+                              />
+                            </label>
                           </div>
-                        ))}
-                        <label className="w-14 h-14 rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-center cursor-pointer hover:border-orange-400 transition-colors">
-                          <Plus className="w-5 h-5 text-slate-400" />
                           <input
-                            type="file"
-                            accept="image/*"
-                            multiple
-                            onChange={(e) => {
-                              const files = Array.from(e.target.files);
-                              files.forEach(file => {
-                                const reader = new FileReader();
-                                reader.onloadend = () => {
-                                  if (editingProduct) {
-                                    setEditProdImages(prev => [...prev, reader.result]);
-                                  } else {
-                                    setNewProdImages(prev => [...prev, reader.result]);
-                                  }
-                                };
-                                reader.readAsDataURL(file);
-                              });
-                              e.target.value = '';
-                            }}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
-                      <input
-                        type="text"
-                        placeholder="Or paste image URL and press Enter"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && e.target.value.trim()) {
-                            e.preventDefault();
-                            const url = e.target.value.trim();
-                            if (editingProduct) {
-                              setEditProdImages(prev => [...prev, url]);
-                            } else {
-                              setNewProdImages(prev => [...prev, url]);
-                            }
-                            e.target.value = '';
-                          }
-                        }}
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="flex justify-between items-center">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Delivery Information</label>
-                        <span className="text-[10px] text-slate-400 font-bold">Or pick a delivery date</span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <input 
-                          type="text" 
-                          value={editingProduct ? editProdDelivery : newProdDelivery}
-                          onChange={(e) => editingProduct ? setEditProdDelivery(e.target.value) : setNewProdDelivery(e.target.value)}
-                          placeholder="e.g. Free delivery by Tomorrow"
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                        />
-                        <input 
-                          type="date"
-                          min={new Date().toISOString().split('T')[0]}
-                          onChange={(e) => {
-                            const dateVal = e.target.value;
-                            if (dateVal) {
-                              const d = new Date(dateVal);
-                              const options = { weekday: 'long', month: 'short', day: 'numeric' };
-                              const formatted = `Delivery by ${d.toLocaleDateString('en-US', options)}`;
-                              if (editingProduct) {
-                                setEditProdDelivery(formatted);
-                              } else {
-                                setNewProdDelivery(formatted);
+                            type="text"
+                            placeholder="Or paste image URL and press Enter"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && e.target.value.trim()) {
+                                e.preventDefault();
+                                const url = e.target.value.trim();
+                                if (editingProduct) {
+                                  setEditProdImages(prev => [...prev, url]);
+                                } else {
+                                  setNewProdImages(prev => [...prev, url]);
+                                }
+                                e.target.value = '';
                               }
-                            }
-                          }}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs"
-                        />
+                            }}
+                            className={inputClass}
+                          />
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-450 dark:text-slate-400">Commission Rate (%)</label>
-                      <input 
-                        type="number" 
-                        min="0"
-                        max="100"
-                        value={editingProduct ? editProdCommissionRate : newProdCommissionRate}
-                        onChange={(e) => editingProduct ? setEditProdCommissionRate(e.target.value) : setNewProdCommissionRate(e.target.value)}
-                        placeholder="e.g. 10" 
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                      />
-                    </div>
+                      {/* Column 3: Pricing & Inventory + Variants */}
+                      <div className="space-y-5">
+                        <div className={cardClass}>
+                          <h3 className={headingClass}>Pricing &amp; Inventory</h3>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className={labelClass}>Price (₹)</label>
+                              <input type="number" min="0" step="any" {...field(editProdPrice, setEditProdPrice, newProdPrice, setNewProdPrice)} className={inputClass} />
+                            </div>
+                            <div>
+                              <label className={labelClass}>Sale Price (₹)</label>
+                              <input type="number" min="0" step="any" placeholder="Optional" {...field(editProdDiscountPrice, setEditProdDiscountPrice, newProdDiscountPrice, setNewProdDiscountPrice)} className={inputClass} />
+                            </div>
+                            <div>
+                              <label className={labelClass}>Stock</label>
+                              <input type="number" min="0" aria-label="Stock" {...field(editProdStock, setEditProdStock, newProdStock, setNewProdStock)} className={inputClass} />
+                              {editingProduct?.has_variants && <p className="text-[10px] text-gray-400 mt-1">Set per variant below</p>}
+                            </div>
+                            <div>
+                              <label className={labelClass}>Shipping Charge (₹)</label>
+                              <input type="number" min="0" step="any" placeholder="0 = free" aria-label="Shipping charge" {...field(editProdShippingCharge, setEditProdShippingCharge, newProdShippingCharge, setNewProdShippingCharge)} className={inputClass} />
+                              <p className="text-[10px] text-gray-400 mt-1">Free on orders above ₹{storeSettings.free_shipping_threshold ?? 500}</p>
+                            </div>
+                            <div>
+                              <label className={labelClass}>Commission (%)</label>
+                              <input type="number" min="0" max="100" step="any" {...field(editProdCommissionRate, setEditProdCommissionRate, newProdCommissionRate, setNewProdCommissionRate)} className={inputClass} />
+                            </div>
+                            <div>
+                              <label className={labelClass}>Link Discount (%)</label>
+                              <input type="number" min="0" max="100" step="any" {...field(editProdLinkDiscount, setEditProdLinkDiscount, newProdLinkDiscount, setNewProdLinkDiscount)} className={inputClass} />
+                            </div>
+                            <div>
+                              <label className={labelClass}>Rating (0-5)</label>
+                              <input type="number" min="0" max="5" step="any" {...field(editProdRating, setEditProdRating, newProdRating, setNewProdRating)} className={inputClass} />
+                            </div>
+                          </div>
+                          <div>
+                            <label className={labelClass}>Delivery Estimate</label>
+                            <input type="text" placeholder="Free delivery by Tomorrow" {...field(editProdDelivery, setEditProdDelivery, newProdDelivery, setNewProdDelivery)} className={inputClass} />
+                            <p className="text-[10px] text-gray-400 mt-1.5">Or pick a delivery date</p>
+                            <input
+                              type="date"
+                              min={new Date().toISOString().split('T')[0]}
+                              onChange={(e) => {
+                                const dateVal = e.target.value;
+                                if (dateVal) {
+                                  const d = new Date(dateVal);
+                                  const options = { weekday: 'long', month: 'short', day: 'numeric' };
+                                  const formatted = `Delivery by ${d.toLocaleDateString('en-US', options)}`;
+                                  if (editingProduct) {
+                                    setEditProdDelivery(formatted);
+                                  } else {
+                                    setNewProdDelivery(formatted);
+                                  }
+                                }
+                              }}
+                              className={inputClass}
+                            />
+                          </div>
+                        </div>
 
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-450 dark:text-slate-400">Product Description</label>
-                      <textarea 
-                        rows="3"
-                        value={editingProduct ? editProdDescription : newProdDescription}
-                        onChange={(e) => editingProduct ? setEditProdDescription(e.target.value) : setNewProdDescription(e.target.value)}
-                        placeholder="Write detailed specifications or features..."
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-450 dark:text-slate-400">Seller Info & Policy</label>
-                      <input 
-                        type="text" 
-                        value={editingProduct ? editProdSellerInfo : newProdSellerInfo}
-                        onChange={(e) => editingProduct ? setEditProdSellerInfo(e.target.value) : setNewProdSellerInfo(e.target.value)}
-                        placeholder="e.g. Sold by Appario Retail (4.8 ★). 7 Days Replacement Policy."
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                      />
+                        <div className={cardClass}>
+                          <h3 className={headingClass}>Variants</h3>
+                          {editingProduct ? (
+                            <VariantManagerModal embedded product={editingProduct} onChanged={refreshCatalog} />
+                          ) : (
+                            <p className="text-[11px] text-gray-400">Publish the product first, then open it again to add sizes or colors with their own price and stock.</p>
+                          )}
+                        </div>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Highlights (One per line)</label>
-                        <textarea 
-                          rows="3"
-                          value={editingProduct ? editProdHighlights : newProdHighlights}
-                          onChange={(e) => editingProduct ? setEditProdHighlights(e.target.value) : setNewProdHighlights(e.target.value)}
-                          placeholder="8GB RAM&#10;5000mAh Battery"
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                        />
+                      <div>
+                        <label className={labelClass}>Seller Info &amp; Policy (optional)</label>
+                        <textarea rows={2} placeholder="e.g. 7-day replacement on manufacturing defects" {...field(editProdSellerInfo, setEditProdSellerInfo, newProdSellerInfo, setNewProdSellerInfo)} className={inputClass} />
                       </div>
-                      <div className="space-y-1">
-                        <label className="font-bold text-slate-450 dark:text-slate-400">Offers (One per line)</label>
-                        <textarea 
-                          rows="3"
-                          value={editingProduct ? editProdOffers : newProdOffers}
-                          onChange={(e) => editingProduct ? setEditProdOffers(e.target.value) : setNewProdOffers(e.target.value)}
-                          placeholder="Bank Offer: 5% Cashback&#10;Special Price: Extra ₹500 off"
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
-                        />
+                      <div>
+                        <label className={labelClass}>Return Policy (optional)</label>
+                        <textarea rows={2} placeholder="e.g. 7 Days Replacement Policy" {...field(editProdReturnPolicy, setEditProdReturnPolicy, newProdReturnPolicy, setNewProdReturnPolicy)} className={inputClass} />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Highlights (one per line)</label>
+                        <textarea rows={3} placeholder={'Lightweight design\n1 year warranty'} {...field(editProdHighlights, setEditProdHighlights, newProdHighlights, setNewProdHighlights)} className={inputClass} />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Offers (optional, one per line)</label>
+                        <textarea rows={3} placeholder="Only list offers you can actually honor" {...field(editProdOffers, setEditProdOffers, newProdOffers, setNewProdOffers)} className={inputClass} />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Specifications (optional, one per line)</label>
+                        <textarea rows={3} placeholder={'Material: Stainless Steel\nColor: Black'} {...field(editProdSpecifications, setEditProdSpecifications, newProdSpecifications, setNewProdSpecifications)} className={inputClass} />
+                      </div>
+                      <div>
+                        <label className={labelClass}>Filter Attributes (optional, one per line)</label>
+                        <textarea rows={3} placeholder={'Material: Cotton\nSize: M'} {...field(editProdAttributes, setEditProdAttributes, newProdAttributes, setNewProdAttributes)} className={inputClass} />
+                        <p className="text-[10px] text-gray-400 mt-1">Buyers can filter by these, e.g. Material = Cotton.</p>
                       </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-450 dark:text-slate-400">Specifications (JSON or Key:Value per line)</label>
-                      <textarea 
-                        rows="3"
-                        value={editingProduct ? editProdSpecifications : newProdSpecifications}
-                        onChange={(e) => editingProduct ? setEditProdSpecifications(e.target.value) : setNewProdSpecifications(e.target.value)}
-                        placeholder='{"Brand": "Apple", "Color": "Red"} OR&#10;Brand: Apple&#10;Color: Red'
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs font-mono"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-450 dark:text-slate-400">Structured Attributes (Key: Value per line — used for consistent filtering)</label>
-                      <textarea
-                        rows="3"
-                        value={editingProduct ? editProdAttributes : newProdAttributes}
-                        onChange={(e) => editingProduct ? setEditProdAttributes(e.target.value) : setNewProdAttributes(e.target.value)}
-                        placeholder={'Material: Cotton\nSize: M\nColor: Black'}
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs font-mono"
-                      />
-                      <p className="text-[10px] text-slate-400">Unlike free-text specifications, these are exact key:value pairs buyers can filter by (e.g. Material = Cotton).</p>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-450 dark:text-slate-400">Q&A Section (JSON array of {"{q, a}"})</label>
-                      <textarea
-                        rows="3"
+                    <div>
+                      <label className={labelClass}>Questions &amp; Answers (optional)</label>
+                      <QaRowsEditor
                         value={editingProduct ? editProdQaSection : newProdQaSection}
-                        onChange={(e) => editingProduct ? setEditProdQaSection(e.target.value) : setNewProdQaSection(e.target.value)}
-                        placeholder='[{"q": "Is this original?", "a": "Yes"}]'
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs font-mono"
+                        onChange={editingProduct ? setEditProdQaSection : setNewProdQaSection}
+                        inputClass={inputClass}
                       />
                     </div>
 
-                    <div className="space-y-1.5">
-                      <label className="font-bold text-slate-450 dark:text-slate-400">Color Variants (Name|Image URL, one per line)</label>
+                    <div className="space-y-2">
+                      <label className={labelClass}>Color Images (optional, Name|Image URL per line)</label>
                       <div className="flex gap-2">
                         <input
                           type="text"
                           value={colorVariantNameDraft}
                           onChange={(e) => setColorVariantNameDraft(e.target.value)}
                           placeholder="Color name, e.g. Black"
-                          className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs"
+                          className={inputClass}
                         />
-                        <label className={`cursor-pointer font-black text-xs px-4 rounded-xl flex items-center justify-center transition-colors shrink-0 ${colorVariantNameDraft.trim() ? 'bg-slate-950 hover:bg-slate-900 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed'}`}>
+                        <label className={`cursor-pointer font-semibold text-xs px-4 rounded-lg mt-1 flex items-center justify-center transition-colors shrink-0 ${colorVariantNameDraft.trim() ? 'bg-slate-950 hover:bg-slate-900 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed'}`}>
                           <span>Upload Image</span>
                           <input
                             type="file"
@@ -8058,436 +8291,116 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         </label>
                       </div>
                       <p className="text-[10px] text-slate-400">Type a color name above, then upload its image — it's added as a new line below. You can also paste image URLs directly.</p>
-                      <textarea
-                        rows="3"
-                        value={editingProduct ? editProdColors : newProdColors}
-                        onChange={(e) => editingProduct ? setEditProdColors(e.target.value) : setNewProdColors(e.target.value)}
-                        placeholder={'Black|https://example.com/black.jpg\nBlue|https://example.com/blue.jpg'}
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold text-xs font-mono"
-                      />
-                    </div>
-
-                    <div className="flex gap-3 pt-2">
-                      <button 
-                        onClick={async () => {
-                          const nameVal = editingProduct ? editProdName : newProdName;
-                          const priceVal = editingProduct ? editProdPrice : newProdPrice;
-                          
-                          if (nameVal.trim() && priceVal) {
-                            try {
-                              const parseSpecs = (val) => {
-                                if (!val) return [];
-                                if (typeof val !== 'string') return val;
-                                try { 
-                                  const parsed = JSON.parse(val); 
-                                  if (Array.isArray(parsed)) return parsed;
-                                  return Object.entries(parsed).map(([name, value]) => ({name, value}));
-                                } catch {
-                                  return val.split('\n').filter(s => s.includes(':')).map(s => {
-                                    const [k, ...v] = s.split(':');
-                                    return { name: k.trim(), value: v.join(':').trim() };
-                                  });
-                                }
-                              };
-                              const parseAttrs = (val) => {
-                                if (!val) return {};
-                                if (typeof val !== 'string') return val;
-                                return val.split('\n').filter(s => s.includes(':')).reduce((acc, s) => {
-                                  const [k, ...v] = s.split(':');
-                                  const key = k.trim();
-                                  const value = v.join(':').trim();
-                                  if (key && value) acc[key] = value;
-                                  return acc;
-                                }, {});
-                              };
-                              const parseQa = (val) => {
-                                if (!val) return [];
-                                if (typeof val !== 'string') return val;
-                                try { return JSON.parse(val); } catch { return []; }
-                              };
-                              const parseColors = (val) => {
-                                if (!val) return [];
-                                if (typeof val !== 'string') return val;
-                                return val.split('\n').filter(s => s.includes('|')).map(s => {
-                                  const [name, ...img] = s.split('|');
-                                  return { name: name.trim(), image: img.join('|').trim() };
-                                }).filter(c => c.name && c.image);
-                              };
-
-                              if (editingProduct) {
-                                // Update Product Details
-                                await api.patch(`/ecommerce/products/${editingProduct.id}/`, {
-                                  name: editProdName,
-                                  category: editProdCategory,
-                                  brand: editProdBrand,
-                                  price: Number(editProdPrice),
-                                  discount_price: editProdDiscountPrice ? Number(editProdDiscountPrice) : Number(editProdPrice),
-                                  rating: Number(editProdRating),
-                                  reviews_count: Number(editProdReviewsCount),
-                                  description: editProdDescription,
-                                  image: editProdImage,
-                                  images: editProdImages,
-                                  stock: Number(editProdStock),
-                                  product_shipping_charge: Number(editProdShippingCharge) || 0,
-                                  delivery: editProdDelivery,
-                                  commission_rate: Number(editProdCommissionRate),
-                                  link_discount_percent: Number(editProdLinkDiscount),
-                                  seller_info: editProdSellerInfo,
-                                  vendor: editProdVendor || null,
-                                  sell_as_collabo: editProdSellAs === '' ? null : editProdSellAs === 'true',
-                                  highlights: editProdHighlights.split('\n').filter(s=>s.trim()),
-                                  offers: editProdOffers.split('\n').filter(s=>s.trim()),
-                                  specifications: parseSpecs(editProdSpecifications),
-                                  attributes: parseAttrs(editProdAttributes),
-                                  qa_section: parseQa(editProdQaSection),
-                                  colors: parseColors(editProdColors)
-                                });
-                                setEditingProduct(null);
-                                setShowAddProductForm(false);
-                              } else {
-                                // Add Product Details
-                                await api.post('/ecommerce/products/', {
-                                  name: newProdName,
-                                  category: newProdCategory,
-                                  brand: newProdBrand,
-                                  price: Number(newProdPrice),
-                                  discount_price: newProdDiscountPrice ? Number(newProdDiscountPrice) : Number(newProdPrice),
-                                  rating: Number(newProdRating),
-                                  reviews_count: Number(newProdReviewsCount),
-                                  description: newProdDescription || `Premium listed product: ${newProdName}`,
-                                  image: newProdImage || '',
-                                  images: newProdImages,
-                                  stock: Number(newProdStock),
-                                  product_shipping_charge: Number(newProdShippingCharge) || 0,
-                                  delivery: newProdDelivery || 'Free delivery by Tomorrow',
-                                  vendor: newProdVendor || null,
-                                  sell_as_collabo: newProdSellAs === '' ? null : newProdSellAs === 'true',
-                                  return_policy: newProdReturnPolicy,
-                                  commission_rate: Number(newProdCommissionRate),
-                                  link_discount_percent: Number(newProdLinkDiscount),
-                                  seller_info: newProdSellerInfo,
-                                  highlights: newProdHighlights.split('\n').filter(s=>s.trim()),
-                                  offers: newProdOffers.split('\n').filter(s=>s.trim()),
-                                  specifications: parseSpecs(newProdSpecifications),
-                                  attributes: parseAttrs(newProdAttributes),
-                                  qa_section: parseQa(newProdQaSection),
-                                  colors: parseColors(newProdColors)
-                                });
-                                // Clear Add Product form
-                                setNewProdName('');
-                                setNewProdPrice('');
-                                setNewProdDiscountPrice('');
-                                setNewProdDescription('');
-                                setNewProdStock('10');
-                                setNewProdRating('4.5');
-                                setNewProdReviewsCount('10');
-                                setNewProdCommissionRate('10');
-                                setNewProdLinkDiscount('0');
-                                setNewProdSellerInfo('');
-                                setNewProdHighlights('');
-                                setNewProdOffers('');
-                                setNewProdSpecifications('');
-                                setNewProdAttributes('');
-                                setNewProdQaSection('');
-                                setNewProdColors('');
-                                setNewProdImages([]);
-                              }
-                              fetchSellerProducts();
-                              fetchProducts();
-                            } catch (err) {
-                                console.error("Error saving product:", err);
-                                let errorMsg = "Failed to save product details";
-                                if (err.response && err.response.data) {
-                                  errorMsg = typeof err.response.data === 'object'
-                                    ? JSON.stringify(err.response.data)
-                                    : err.response.data;
-                                }
-                                showToast(errorMsg);
-                            }
-                          }
-                        }}
-                        className="flex-1 bg-slate-950 hover:bg-slate-900 text-white font-black text-xs py-3 rounded-xl transition-colors"
-                      >
-                        {editingProduct ? 'Update Listing' : 'Publish Listing'}
-                      </button>
-                      
-                      <button
-                        onClick={() => { setEditingProduct(null); setShowAddProductForm(false); }}
-                        className="px-4 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 font-black text-xs py-3 rounded-xl transition-colors"
-                      >
-                        {editingProduct ? 'Cancel' : 'Close'}
-                      </button>
+                      <textarea rows={3} placeholder={'Black|https://example.com/black.jpg\nBlue|https://example.com/blue.jpg'} {...field(editProdColors, setEditProdColors, newProdColors, setNewProdColors)} className={inputClass} />
                     </div>
                   </div>
-                </div>
-                )}
+                </form>
+              );
+            })()}
 
-                {/* Products list */}
-                <div className={`${(showAddProductForm || editingProduct) ? 'lg:col-span-7' : 'lg:col-span-12'} bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 p-6 rounded-3xl space-y-4 shadow-sm`}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <h3 className="font-extrabold text-sm dark:text-white">Products</h3>
-                      <span className="text-[10px] text-slate-400 font-semibold">Manage inventory, pricing and availability across your store</span>
-                    </div>
-                    <div className="flex items-center gap-2">
+            {/* PRODUCTS and INVENTORY: the same panels the seller dashboard uses */}
+            {((adminView === 'products' && !showAddProductForm && !editingProduct) || adminView === 'inventory') && (
+              <div className="space-y-5 pt-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl font-extrabold text-[#0C2538] dark:text-white tracking-tight">
+                      {adminView === 'products' ? 'Products' : 'Inventory Management'}
+                    </h1>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {adminView === 'products'
+                        ? 'Manage inventory, pricing and availability across your store'
+                        : 'Monitor stock levels, restock quickly, and prevent out-of-stock listings'}
+                    </p>
+                  </div>
+                  {adminView === 'products' && (
+                    <div className="flex items-center gap-2 flex-wrap">
                       <button
-                        onClick={() => exportCatalogCsv(sellerProducts)}
-                        className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-black px-3 py-1.5 rounded-xl transition-colors"
+                        onClick={() => downloadProductsExport(catalogSellerId ? { seller: catalogSellerId } : {}, 'catalog-export.csv')}
+                        className="flex items-center justify-center gap-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
                       >
                         <Download className="w-3.5 h-3.5" /> Export
                       </button>
                       <button
                         onClick={() => setShowBulkUpload(true)}
-                        className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-black px-3 py-1.5 rounded-xl transition-colors"
+                        className="flex items-center justify-center gap-1 bg-white dark:bg-gray-800 border border-[#F26B3A]/40 text-[#F26B3A] hover:bg-[#FFF3EE] text-xs font-semibold px-3 py-2 rounded-xl transition-colors"
                       >
                         <Upload className="w-3.5 h-3.5" /> Bulk Upload
                       </button>
-                      {selectedCatalogIds.length === 0 && (
-                        <button
-                          onClick={() => { setEditingProduct(null); setShowAddProductForm(true); }}
-                          className="flex items-center gap-1.5 bg-slate-950 hover:bg-slate-900 text-white text-[11px] font-black px-3 py-1.5 rounded-xl transition-colors"
-                        >
-                          <PlusCircle className="w-3.5 h-3.5" /> Add product
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 flex-1 max-w-[420px] justify-end">
-                      <select
-                        value={catalogVendorFilter || ''}
-                        onChange={(e) => setCatalogVendorFilter(e.target.value)}
-                        className="w-[40%] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-1.5 px-2 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-orange-500 dark:text-white"
-                      >
-                        <option value="">All Vendors</option>
-                        {vendorsList.map(v => (
-                          <option key={v.id} value={v.id}>{v.name}</option>
-                        ))}
-                      </select>
-                      <div className="relative flex-1">
-                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-                        <input
-                          type="text"
-                          placeholder="Search by product name or ID"
-                          value={catalogSearch || ''}
-                          onChange={(e) => setCatalogSearch(e.target.value)}
-                          className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-1.5 pl-8 pr-3 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-orange-500 dark:text-white"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Status tabs */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
-                    {[
-                      { key: 'all', label: 'All' },
-                      { key: 'Published', label: 'Active' },
-                      { key: 'Draft', label: 'Drafts' },
-                      { key: 'Inactive', label: 'Archived' },
-                    ].map(tab => (
                       <button
-                        key={tab.key}
-                        onClick={() => setCatalogStatusFilter(tab.key)}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${catalogStatusFilter === tab.key ? 'bg-slate-950 text-white dark:bg-white dark:text-slate-900' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+                        onClick={openNewProductForm}
+                        className="flex items-center justify-center gap-1.5 bg-[#F26B3A] hover:bg-[#E05A2B] text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors shadow-sm"
                       >
-                        {tab.label}
+                        <Plus className="w-3.5 h-3.5" /> Add Product
                       </button>
-                    ))}
-                  </div>
-
-                  {(() => {
-                    const filteredCatalog = [...sellerProducts]
-                      .sort((a, b) => a.id - b.id)
-                      .filter(p => !catalogSearch || p.name?.toLowerCase().includes(catalogSearch.toLowerCase()) || p.category?.toLowerCase().includes(catalogSearch.toLowerCase()) || String(p.id).includes(catalogSearch))
-                      .filter(p => !catalogVendorFilter || String(p.vendor) === String(catalogVendorFilter))
-                      .filter(p => catalogStatusFilter === 'all' || productDisplayStatus(p).label === catalogStatusFilter);
-
-                    return (
-                      <div className="space-y-3">
-                        <div className="overflow-x-auto -mx-1">
-                          <table className="w-full text-xs border-collapse min-w-[720px]">
-                            <thead>
-                              <tr className="text-left text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
-                                <th className="py-2.5 px-2 w-8">
-                                  <input
-                                    type="checkbox"
-                                    checked={filteredCatalog.length > 0 && filteredCatalog.every(p => selectedCatalogIds.includes(p.id))}
-                                    onChange={(e) => {
-                                      const ids = filteredCatalog.map(p => p.id);
-                                      setSelectedCatalogIds(prev => e.target.checked ? Array.from(new Set([...prev, ...ids])) : prev.filter(id => !ids.includes(id)));
-                                    }}
-                                    className="w-3.5 h-3.5 accent-orange-500"
-                                  />
-                                </th>
-                                <th className="py-2.5 px-2">Product Name</th>
-                                <th className="py-2.5 px-2">ID &amp; Create Date</th>
-                                <th className="py-2.5 px-2">Price</th>
-                                <th className="py-2.5 px-2">Stock</th>
-                                <th className="py-2.5 px-2">Status</th>
-                                <th className="py-2.5 px-2 text-right">Actions</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {filteredCatalog.length === 0 ? (
-                                <tr><td colSpan={7} className="text-center py-8 text-slate-400 font-semibold">No products found.</td></tr>
-                              ) : (
-                                filteredCatalog.map((p) => {
-                                  const st = productDisplayStatus(p);
-                                  return (
-                                    <tr key={p.id} className={`border-b border-slate-50 dark:border-slate-800/60 ${p.is_active === false ? 'opacity-60' : ''} hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors`}>
-                                      <td className="py-2.5 px-2">
-                                        <input
-                                          type="checkbox"
-                                          checked={selectedCatalogIds.includes(p.id)}
-                                          onChange={(e) => setSelectedCatalogIds(prev => e.target.checked ? [...prev, p.id] : prev.filter(id => id !== p.id))}
-                                          className="w-3.5 h-3.5 accent-orange-500"
-                                        />
-                                      </td>
-                                      <td className="py-2.5 px-2">
-                                        <div className="flex items-center gap-2.5 min-w-[200px]">
-                                          <div
-                                            className="w-9 h-9 bg-slate-200 rounded-lg overflow-hidden shrink-0 flex items-center justify-center cursor-pointer hover:ring-2 hover:ring-orange-400 transition-all"
-                                            onClick={() => setLightboxImage(p.image)}
-                                          >
-                                            <img loading="lazy" src={p.image} className="max-h-full object-cover" alt="prod" />
-                                          </div>
-                                          <div className="min-w-0">
-                                            <h4
-                                              onClick={() => handleEditProduct(p)}
-                                              className="text-xs font-semibold text-slate-800 dark:text-white line-clamp-1 hover:text-orange-500 cursor-pointer transition-colors"
-                                            >
-                                              {p.name}
-                                            </h4>
-                                            <span className="text-[10px] text-slate-400 font-semibold">{p.brand || p.category}</span>
-                                          </div>
-                                        </div>
-                                      </td>
-                                      <td className="py-2.5 px-2 text-slate-500 dark:text-slate-400">
-                                        <div className="font-bold text-slate-700 dark:text-slate-300">#{p.id}</div>
-                                        <div className="text-[10px]">{p.created_at ? new Date(p.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</div>
-                                      </td>
-                                      <td className="py-2.5 px-2">
-                                        <div className="font-bold text-slate-800 dark:text-slate-200">₹{Number(p.price).toLocaleString()}</div>
-                                        <div className="text-[10px] text-slate-400">Sell Price ₹{p.discountPrice.toLocaleString()}</div>
-                                      </td>
-                                      <td className="py-2.5 px-2 font-bold text-slate-700 dark:text-slate-300">{p.stock}</td>
-                                      <td className="py-2.5 px-2">
-                                        <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold ${st.cls}`}>
-                                          <span className="w-1.5 h-1.5 rounded-full bg-current" /> {st.label}
-                                        </span>
-                                      </td>
-                                      <td className="py-2.5 px-2">
-                                        <div className="flex items-center justify-end gap-1.5">
-                                          <button
-                                            onClick={async () => {
-                                              try {
-                                                await api.post(`/ecommerce/products/${p.id}/toggle-active/`);
-                                                fetchSellerProducts();
-                                                fetchProducts();
-                                              } catch (err) {
-                                                console.error("Error toggling product visibility:", err);
-                                                showToast("Failed to update listing visibility", 'error');
-                                              }
-                                            }}
-                                            className={`p-1.5 rounded-lg border ${p.is_active === false ? 'text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 border-emerald-100 dark:border-emerald-900/30' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700/40 border-slate-200 dark:border-slate-700'}`}
-                                            title={p.is_active === false ? 'Activate Listing (show to buyers)' : 'Deactivate Listing (hide from buyers, keep stock/history)'}
-                                          >
-                                            {p.is_active === false ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-                                          </button>
-                                          <button
-                                            onClick={() => openMediaUpload(p)}
-                                            className="p-1.5 text-violet-500 hover:bg-violet-50 dark:hover:bg-violet-950/20 rounded-lg border border-violet-100 dark:border-violet-900/30"
-                                            title="Upload Media for Influencers"
-                                          >
-                                            <Film className="w-4 h-4" />
-                                          </button>
-                                          <button
-                                            onClick={() => handleEditProduct(p)}
-                                            className="p-1.5 text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950/20 rounded-lg border border-blue-100 dark:border-blue-900/30"
-                                            title="Edit Product"
-                                          >
-                                            <Edit className="w-4 h-4" />
-                                          </button>
-                                          <button
-                                            onClick={() => setConfirmModal({
-                                              title: 'Delete Listing',
-                                              message: `Delete "${p.name}"? This can't be undone.`,
-                                              confirmText: 'Delete',
-                                              confirmColor: 'bg-rose-500 hover:bg-rose-600',
-                                              onConfirm: async () => {
-                                                setConfirmModal(null);
-                                                try {
-                                                  await api.delete(`/ecommerce/products/${p.id}/`);
-                                                  fetchSellerProducts();
-                                                  fetchProducts();
-                                                } catch (err) {
-                                                  console.error("Error deleting product:", err);
-                                                  showToast(err.response?.data?.error || "Failed to delete product", 'error');
-                                                }
-                                              },
-                                            })}
-                                            className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-lg border border-rose-100 dark:border-rose-900/30"
-                                            title="Delete Product"
-                                          >
-                                            <Trash2 className="w-4 h-4" />
-                                          </button>
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  );
-                                })
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        {selectedCatalogIds.length > 0 && (
-                          <div className="sticky bottom-2 flex items-center gap-2 bg-slate-950 dark:bg-white text-white dark:text-slate-900 px-4 py-2.5 rounded-xl shadow-lg w-fit mx-auto">
-                            <span className="text-xs font-bold">{selectedCatalogIds.length} Selected</span>
-                            <button onClick={() => exportCatalogCsv(filteredCatalog.filter(p => selectedCatalogIds.includes(p.id)))} className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg hover:bg-white/10 dark:hover:bg-slate-900/10">
-                              <Download className="w-3.5 h-3.5" /> Export
-                            </button>
-                            <button onClick={() => setBulkEditOpen(true)} className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg hover:bg-white/10 dark:hover:bg-slate-900/10">
-                              <Edit className="w-3.5 h-3.5" /> Edit Info
-                            </button>
-                            <button
-                              onClick={() => setConfirmModal({
-                                title: 'Delete Listings',
-                                message: `Delete ${selectedCatalogIds.length} selected listing(s)? This can't be undone.`,
-                                confirmText: 'Delete',
-                                confirmColor: 'bg-rose-500 hover:bg-rose-600',
-                                onConfirm: async () => {
-                                  setConfirmModal(null);
-                                  const failures = [];
-                                  for (const id of selectedCatalogIds) {
-                                    try {
-                                      await api.delete(`/ecommerce/products/${id}/`);
-                                    } catch (err) {
-                                      console.error('Delete failed', id, err);
-                                      failures.push(err.response?.data?.error || `Product #${id} could not be deleted`);
-                                    }
-                                  }
-                                  if (failures.length > 0) {
-                                    showToast(`${failures.length} listing(s) could not be deleted: ${failures[0]}${failures.length > 1 ? ` (+${failures.length - 1} more)` : ''}`, 'error');
-                                  }
-                                  setSelectedCatalogIds([]);
-                                  fetchSellerProducts();
-                                  fetchProducts();
-                                },
-                              })}
-                              className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg hover:bg-white/10 dark:hover:bg-slate-900/10"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" /> Delete
-                            </button>
-                            <button onClick={() => setSelectedCatalogIds([])} className="p-1 rounded-lg hover:bg-white/10 dark:hover:bg-slate-900/10">
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
+                    </div>
+                  )}
                 </div>
 
+                {adminView === 'products' ? (
+                  <ProductsPanel
+                    list={catalogList}
+                    stats={[
+                      {
+                        label: 'TOTAL PRODUCTS',
+                        value: (catalogList.stats?.total ?? 0).toLocaleString('en-IN'),
+                        subLeft: `${(catalogList.stats?.approved ?? 0).toLocaleString('en-IN')} live`,
+                        subLeftColor: 'text-emerald-600 dark:text-emerald-400',
+                        subRight: 'Active catalog',
+                        icon: Package,
+                      },
+                      {
+                        label: 'TOTAL REVENUE',
+                        value: `₹${sellerRevenue.toLocaleString('en-IN')}`,
+                        subLeft: 'Gross sales',
+                        subLeftColor: 'text-emerald-600 dark:text-emerald-400',
+                        subRight: 'All time',
+                        icon: TrendingUp,
+                      },
+                      {
+                        label: 'TOTAL ORDERS',
+                        value: sellerOrders.length.toLocaleString('en-IN'),
+                        subLeft: `${sellerOrders.filter(o => o.status === 'delivered').length} completed`,
+                        subLeftColor: 'text-[#1B6B6B] dark:text-teal-400',
+                        subRight: 'Store orders',
+                        icon: ShoppingCart,
+                      },
+                      {
+                        label: 'CUSTOMERS',
+                        value: sellerCustomerCount.toLocaleString('en-IN'),
+                        subLeft: `${(catalogList.stats?.healthy ?? 0).toLocaleString('en-IN')} in stock`,
+                        subLeftColor: 'text-slate-500 dark:text-slate-400',
+                        subRight: 'Unique buyers',
+                        icon: User,
+                      },
+                    ]}
+                    onAdd={openNewProductForm}
+                    onEdit={handleEditProduct}
+                    onToggleActive={toggleCatalogActive}
+                    togglingActiveId={togglingActiveId}
+                    onDelete={deleteCatalogProduct}
+                    onBulkDelete={deleteSelectedCatalogProducts}
+                    vendors={vendorsList}
+                    onMedia={openMediaUpload}
+                    onBulkEdit={() => setBulkEditOpen(true)}
+                  />
+                ) : (
+                  <InventoryPanel
+                    list={stockList}
+                    onAdd={openNewProductForm}
+                    onStockChanged={applyStockChange}
+                    onManageVariants={setVariantManagerProduct}
+                  />
+                )}
               </div>
+            )}
+
+            {variantManagerProduct && (
+              <div>
+                <VariantManagerModal
+                  product={variantManagerProduct}
+                  onClose={() => setVariantManagerProduct(null)}
+                  onChanged={refreshCatalog}
+                />
               </div>
             )}
 
@@ -9036,13 +8949,26 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         )}
                       </div>
                     </div>
+                    <div className="space-y-1">
+                      <label htmlFor="new-cat-parent" className="font-bold text-slate-450 dark:text-slate-400">Main category <span className="font-semibold text-slate-400">(leave empty to make this a main category)</span></label>
+                      <select
+                        id="new-cat-parent"
+                        value={newCatParent}
+                        onChange={(e) => setNewCatParent(e.target.value)}
+                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 focus:outline-none dark:text-white font-bold"
+                      >
+                        <option value="">None: this is a main category</option>
+                        {categoryTree.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                    </div>
                     <button 
                       onClick={async () => {
                         if (newCatName.trim()) {
                           try {
                             await api.post('/ecommerce/categories/', {
                               name: newCatName,
-                              icon: newCatIcon
+                              icon: newCatIcon,
+                              parent: newCatParent ? Number(newCatParent) : null,
                             });
                             if (newCatImage) {
                               try { await saveCategoryImage(newCatName.trim(), newCatImage); }
@@ -9051,6 +8977,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                             setNewCatName('');
                             setNewCatIcon('📦');
                             setNewCatImage('');
+                            setNewCatParent('');
                             newCatIconEditedRef.current = false;
                             fetchCategoriesAndBrands();
                           } catch (err) {
@@ -9072,47 +8999,77 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
                 {/* Categories List */}
                 <div className="lg:col-span-8 bg-white dark:bg-slate-905 border border-slate-200/50 dark:border-slate-800/50 p-6 rounded-3xl space-y-4 shadow-sm">
-                  <h3 className="font-extrabold text-sm dark:text-white">Active Product Categories</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[400px] overflow-y-auto pr-1">
-                    {categoriesList.length === 0 ? (
-                      <p className="text-xs text-slate-500 font-semibold text-center col-span-2 py-4">No categories found.</p>
-                    ) : (
-                      categoriesList.map((cat, idx) => (
-                        <div key={idx} className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-2xl flex items-center justify-between border border-slate-100 dark:border-slate-700/50 text-xs">
-                          <div className="flex items-center gap-3 font-bold">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-extrabold text-sm dark:text-white">Active Product Categories</h3>
+                      <p className="text-[11px] text-slate-400 font-semibold">{categoryTree.length} main categories · {categoriesList.length - categoryTree.length} subcategories. Shoppers see the main categories; hovering one lists its subcategories.</p>
+                    </div>
+                    <div className="relative w-full sm:w-56">
+                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                      <input
+                        type="text"
+                        aria-label="Search categories"
+                        value={catSearch}
+                        onChange={(e) => setCatSearch(e.target.value)}
+                        placeholder="Search categories"
+                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-1.5 pl-8 pr-3 text-xs font-bold focus:outline-none dark:text-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-3 max-h-[640px] overflow-y-auto pr-1">
+                    {(() => {
+                      const q = catSearch.trim().toLowerCase();
+                      const visible = categoryTree
+                        .map(main => ({ main, subs: !q || main.name.toLowerCase().includes(q) ? main.subcategories : main.subcategories.filter(s => s.name.toLowerCase().includes(q)) }))
+                        .filter(({ main, subs }) => !q || main.name.toLowerCase().includes(q) || subs.length > 0);
+                      if (categoriesList.length === 0) return <p className="text-xs text-slate-500 font-semibold text-center py-4">No categories found.</p>;
+                      if (visible.length === 0) return <p className="text-xs text-slate-500 font-semibold text-center py-4">No categories match "{catSearch}".</p>;
+                      // Saves a new order for one group (the main categories, or one main's subcategories).
+                      const moveWithin = async (siblings, idx, dir) => {
+                        const swapped = [...siblings];
+                        [swapped[idx], swapped[idx + dir]] = [swapped[idx + dir], swapped[idx]];
+                        const ids = new Map(siblings.map((s, i) => [s.id, swapped[i].id]));
+                        const ordered = categoryTree.flatMap(c => [c, ...c.subcategories]).map(c => ids.get(c.id) ?? c.id);
+                        try { await api.post('/ecommerce/categories/reorder/', { ids: ordered }); }
+                        catch (err) { console.error(err); showToast('Failed to save order', 'error'); }
+                        fetchCategoriesAndBrands();
+                      };
+                      const setParent = async (cat, parentId) => {
+                        try {
+                          await api.patch(`/ecommerce/categories/${cat.id}/`, { parent: parentId ? Number(parentId) : null });
+                          showToast(parentId ? `"${cat.name}" moved under "${categoryTree.find(c => c.id === Number(parentId))?.name}"` : `"${cat.name}" is now a main category`);
+                        } catch (err) {
+                          const data = err.response?.data;
+                          showToast((data && typeof data === 'object' ? Object.values(data).flat().join(' ') : null) || 'Failed to move category', 'error');
+                        }
+                        fetchCategoriesAndBrands();
+                      };
+                      const renderRow = (cat, siblings, idx, isMain) => (
+                        <div key={cat.id} className={`p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${isMain ? 'bg-slate-50 dark:bg-slate-800/60' : 'bg-white dark:bg-slate-900'}`}>
+                          <div className="flex items-center gap-3 font-bold min-w-0">
                             {storeSettings.category_images?.[cat.name]
-                              ? <img src={storeSettings.category_images[cat.name]} alt={cat.name} className="w-8 h-8 object-contain" />
-                              : <span className="text-2xl">{cat.icon}</span>}
-                            <span className="dark:text-white">{cat.name}</span>
+                              ? <img src={storeSettings.category_images[cat.name]} alt={cat.name} className={isMain ? 'w-8 h-8 object-contain' : 'w-6 h-6 object-contain'} />
+                              : <span className={isMain ? 'text-2xl' : 'text-lg'}>{cat.icon}</span>}
+                            <span className={`dark:text-white truncate ${isMain ? 'text-[13px]' : 'font-semibold text-slate-600 dark:text-slate-300'}`}>{cat.name}</span>
+                            {isMain && cat.subcategories.length > 0 && <span className="shrink-0 text-[10px] font-bold text-slate-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full px-2 py-0.5">{cat.subcategories.length} sub</span>}
                           </div>
                           <div className="flex items-center gap-1.5">
+                          <select
+                            aria-label={`Main category for ${cat.name}`}
+                            title={isMain && cat.subcategories.length ? 'Move its subcategories out first' : 'Main category'}
+                            disabled={isMain && cat.subcategories.length > 0}
+                            value={cat.parent || ''}
+                            onChange={(e) => setParent(cat, e.target.value)}
+                            className="max-w-[150px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1 px-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 focus:outline-none disabled:opacity-40"
+                          >
+                            <option value="">Main category</option>
+                            {categoryTree.filter(c => c.id !== cat.id).map(c => <option key={c.id} value={c.id}>Under: {c.name}</option>)}
+                          </select>
                           <div className="flex flex-col -my-1">
-                            <button
-                              title="Move up"
-                              disabled={idx === 0}
-                              onClick={async () => {
-                                const reordered = [...categoriesList];
-                                [reordered[idx - 1], reordered[idx]] = [reordered[idx], reordered[idx - 1]];
-                                setCategoriesList(reordered);
-                                try { await api.post('/ecommerce/categories/reorder/', { ids: reordered.map(c => c.id) }); }
-                                catch (err) { console.error(err); showToast('Failed to save order', 'error'); fetchCategoriesAndBrands(); }
-                              }}
-                              className="p-0.5 text-slate-400 hover:text-orange-500 disabled:opacity-20 disabled:cursor-not-allowed"
-                            >
+                            <button title="Move up" disabled={idx === 0} onClick={() => moveWithin(siblings, idx, -1)} className="p-0.5 text-slate-400 hover:text-orange-500 disabled:opacity-20 disabled:cursor-not-allowed">
                               <ChevronUp className="w-3.5 h-3.5" />
                             </button>
-                            <button
-                              title="Move down"
-                              disabled={idx === categoriesList.length - 1}
-                              onClick={async () => {
-                                const reordered = [...categoriesList];
-                                [reordered[idx], reordered[idx + 1]] = [reordered[idx + 1], reordered[idx]];
-                                setCategoriesList(reordered);
-                                try { await api.post('/ecommerce/categories/reorder/', { ids: reordered.map(c => c.id) }); }
-                                catch (err) { console.error(err); showToast('Failed to save order', 'error'); fetchCategoriesAndBrands(); }
-                              }}
-                              className="p-0.5 text-slate-400 hover:text-orange-500 disabled:opacity-20 disabled:cursor-not-allowed"
-                            >
+                            <button title="Move down" disabled={idx === siblings.length - 1} onClick={() => moveWithin(siblings, idx, 1)} className="p-0.5 text-slate-400 hover:text-orange-500 disabled:opacity-20 disabled:cursor-not-allowed">
                               <ChevronDown className="w-3.5 h-3.5" />
                             </button>
                           </div>
@@ -9135,7 +9092,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           )}
                           <button 
                             onClick={async () => {
-                              if (window.confirm(`Are you sure you want to delete category "${cat.name}"?`)) {
+                              if (window.confirm(cat.subcategories?.length ? `Delete main category "${cat.name}"? Its ${cat.subcategories.length} subcategories will become main categories.` : `Are you sure you want to delete category "${cat.name}"?`)) {
                                 try {
                                   await api.delete(`/ecommerce/categories/${cat.id}/`);
                                   fetchCategoriesAndBrands();
@@ -9151,8 +9108,18 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           </button>
                           </div>
                         </div>
-                      ))
-                    )}
+                      );
+                      return visible.map(({ main, subs }) => (
+                        <div key={main.id} className="rounded-2xl border border-slate-100 dark:border-slate-700/50 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+                          {renderRow(main, categoryTree, categoryTree.indexOf(main), true)}
+                          {subs.length > 0 && (
+                            <div className="pl-6 divide-y divide-slate-100 dark:divide-slate-800">
+                              {subs.map(sub => renderRow(sub, main.subcategories, main.subcategories.indexOf(sub), false))}
+                            </div>
+                          )}
+                        </div>
+                      ));
+                    })()}
                   </div>
                 </div>
               </div>
@@ -11356,7 +11323,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       const priceFactor = bulkPriceDelta ? (1 + Number(bulkPriceDelta) / 100) : null;
                       const stockDelta = bulkStockDelta ? Number(bulkStockDelta) : null;
                       const updates = selectedCatalogIds.map(id => {
-                        const p = sellerProducts.find(sp => sp.id === id);
+                        const p = catalogList.getProduct(id) || sellerProducts.find(sp => sp.id === id);
                         const row = { id };
                         if (p && priceFactor !== null) {
                           row.price = Math.max(0, Math.round(Number(p.price) * priceFactor * 100) / 100);
@@ -11408,7 +11375,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             </div>
             <div className="p-5 space-y-4 text-xs">
               <p className="text-slate-500 dark:text-slate-400 font-semibold leading-relaxed">
-                Download the inventory template, add your products under its headings (Shopify product export layout: Handle, Title, Body (HTML), Type = category, Variant Price, Variant Inventory Qty, Image Src; extra photos go on extra rows with the same Handle), then upload it here. Products that already exist (same name) are skipped.
+                Download the inventory template, add your products under its headings (Shopify product export layout: Handle, Title, Body (HTML), Type = category, Variant Price, Variant Inventory Qty, Image Src; extra photos go on extra rows with the same Handle), then upload it here. Products go into your existing categories; no new categories are created. Products that already exist (same name) are skipped.
               </p>
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => downloadBulkTemplate()} className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-3 py-2 rounded-lg transition-colors">Download inventory CSV template</button>
@@ -11426,6 +11393,19 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   onChange={(e) => { setBulkStock(e.target.value); setBulkPreview(null); }}
                   className="w-24 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 font-bold focus:outline-none dark:text-white"
                 />
+              </div>
+
+              <div className="flex items-center gap-3">
+                <label htmlFor="bulk-default-category" className="font-bold text-slate-500 dark:text-slate-400 flex-1">Category to use when the file's category doesn't match an existing one</label>
+                <select
+                  id="bulk-default-category"
+                  value={bulkCategory}
+                  onChange={(e) => { setBulkCategory(e.target.value); setBulkPreview(null); }}
+                  className="w-48 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-2 px-3 font-bold focus:outline-none dark:text-white"
+                >
+                  <option value="">Skip those products</option>
+                  <CategoryOptions categories={categoriesList} />
+                </select>
               </div>
 
               {bulkPreview && (
@@ -11474,7 +11454,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           <div className="font-bold text-slate-700 dark:text-slate-200 truncate">{it.name || it.handle}</div>
                           <div className="text-[10px] text-slate-400 font-semibold truncate">
                             {it.status === 'new' || it.status === 'created'
-                              ? `${it.category}${it.new_category ? ' (new category)' : ''} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
+                              ? `${it.category}${it.file_category && it.file_category.toLowerCase() !== it.category.toLowerCase() ? ` (file says "${it.file_category}")` : ''} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
                               : it.status === 'duplicate' && it.existing_id
                                 ? `Already in your catalog as "${it.existing_name}" (ID ${it.existing_id}) · ₹${it.existing_price} · stock ${it.existing_stock} · left unchanged`
                                 : it.reason}
@@ -11493,7 +11473,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                 <button onClick={closeBulkUpload} className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 font-extrabold text-slate-600 dark:text-slate-300">Cancel</button>
                 {bulkPreview && bulkPreview.dry_run && bulkPreview.new_count > 0 ? (
                   <button disabled={bulkBusy} onClick={() => sendBulkCsv(false)} className="px-4 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-extrabold disabled:opacity-50">
-                    {bulkBusy ? 'Importing...' : `Import ${bulkPreview.new_count} product${bulkPreview.new_count === 1 ? '' : 's'}`}
+                    {bulkBusy ? (bulkProgress ? `Importing ${bulkProgress.done.toLocaleString('en-IN')} / ${bulkProgress.total.toLocaleString('en-IN')}…` : 'Importing...') : `Import ${bulkPreview.new_count.toLocaleString('en-IN')} product${bulkPreview.new_count === 1 ? '' : 's'}`}
                   </button>
                 ) : (
                   <button disabled={bulkBusy || !bulkFile} onClick={() => sendBulkCsv(true)} className="px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-900 text-white font-extrabold disabled:opacity-50">

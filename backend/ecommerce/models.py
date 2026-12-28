@@ -9,6 +9,10 @@ class Category(models.Model):
     name = models.CharField(max_length=100, unique=True)
     icon = models.CharField(max_length=50, default='📦')
     order = models.PositiveIntegerField(default=0, help_text="Display order on the storefront; lower shows first")
+    parent = models.ForeignKey(
+        'self', null=True, blank=True, on_delete=models.SET_NULL, related_name='subcategories',
+        help_text='Main category this one is listed under. Empty for a main category.',
+    )
     attribute_schema = models.JSONField(
         default=list, blank=True,
         help_text="Attribute names sellers should fill in for products in this category, e.g. ['Material', 'Size'] — keeps specs consistent for filtering.",

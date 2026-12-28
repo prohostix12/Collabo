@@ -7,7 +7,19 @@ from .branding import is_catalog_admin, mask_product
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
-        fields = ['id', 'name', 'icon', 'order', 'attribute_schema']
+        fields = ['id', 'name', 'icon', 'order', 'attribute_schema', 'parent']
+
+    def validate_parent(self, parent):
+        # One level only: a main category holds subcategories, a subcategory holds nothing.
+        if parent is None:
+            return parent
+        if self.instance and parent.pk == self.instance.pk:
+            raise serializers.ValidationError("A category can't be its own main category.")
+        if parent.parent_id:
+            raise serializers.ValidationError(f'"{parent.name}" is a subcategory. Pick a main category.')
+        if self.instance and self.instance.subcategories.exists():
+            raise serializers.ValidationError(f'"{self.instance.name}" has subcategories, so it can\'t go under another category.')
+        return parent
 
 class BrandSerializer(serializers.ModelSerializer):
     class Meta:

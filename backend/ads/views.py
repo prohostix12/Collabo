@@ -704,7 +704,9 @@ class AdServeView(APIView):
               .filter(Q(end_date__isnull=True) | Q(end_date__gte=today))
               .exclude(product_id__in=exclude).select_related('product'))
         if category:
-            qs = qs.filter(product__category=category)
+            from ecommerce.models import Category
+            names = [category, *Category.objects.filter(parent__name=category).values_list('name', flat=True)]
+            qs = qs.filter(product__category__in=names)
         picked = list(qs.order_by('?')[:limit])      # fair rotation among eligible ads
         return Response([{
             'campaign': c.id, 'product_id': c.product_id, 'name': c.product.name, 'image': c.product.image,
