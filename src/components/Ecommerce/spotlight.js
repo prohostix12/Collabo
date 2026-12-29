@@ -41,3 +41,18 @@ export const pickSpotlight = (products, rand = Math.random, keep = isJewelleryPi
 // Up to `count` different products starting at `start`, wrapping round — never the same product twice.
 export const spotlightWindow = (products, start, count = SPOTLIGHT_CARDS) =>
   Array.from({ length: Math.min(count, products.length) }, (_, i) => products[(start + i) % products.length]);
+
+// The Korean section: products in the "Korean Products" category first, then those with
+// "Korean" / "K-beauty" in the name (e.g. Korean-style earrings filed under jewellery), then
+// any others the search found (described as Korean-style). Each product once.
+export const KOREAN_CATEGORY = 'Korean Products';
+const KOREAN_NAME = /korean|k-?beauty/i;
+export const orderKorean = (products) => {
+  const seen = new Set();
+  const rank = p => (p.category === KOREAN_CATEGORY ? 0 : KOREAN_NAME.test(p.name || '') ? 1 : 2);
+  return (products || [])
+    .filter(p => p && !seen.has(p.id) && seen.add(p.id))
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i)
+    .map(({ p }) => p);
+};

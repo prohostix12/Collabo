@@ -36,7 +36,7 @@ import { useStorefrontListing } from './useStorefrontListing';
 import ProductDescription, { SECTION_TITLE } from './ProductDescription';
 import { customerSpecs } from './productSpecs';
 import ProductImageZoom from './ProductImageZoom';
-import { SPOTLIGHT_CARDS, KIDS_CARDS, jewelleryCategoryOf, kidsCategoryOf, isJewelleryPiece, isToy, spotlightWindow } from './spotlight';
+import { SPOTLIGHT_CARDS, KIDS_CARDS, KOREAN_CATEGORY, jewelleryCategoryOf, kidsCategoryOf, isJewelleryPiece, isToy, orderKorean, spotlightWindow } from './spotlight';
 import { useCategoryShowcase } from './useCategoryShowcase';
 import { importInBatches } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
@@ -534,7 +534,23 @@ const CollabEarnBanner = ({ handleInviteFriendsClick }) => {
 
 const KoreKartSection = ({ allProducts, setSelectedProduct, setCurrentView, setFilterCategory }) => {
   const [adIndex, setAdIndex] = useState(0);
-  const koreanProducts = allProducts.filter(p => p.category === 'Korean Products');
+  const [fetched, setFetched] = useState(null);
+
+  // The "Korean Products" category has only a few items, so also include products named or
+  // described as Korean (e.g. Korean-style earrings filed under jewellery) to fill the cards.
+  // Asked from the server: the home page only holds the first 1,000 products.
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/ecommerce/products/', { params: { search: 'korean', page_size: 48, in_stock: 'true' } })
+      .then(res => { if (!cancelled) setFetched((res.data.results || res.data || []).map(formatCatalogProduct)); })
+      .catch(() => { if (!cancelled) setFetched(null); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const koreanProducts = useMemo(() => orderKorean(
+    fetched && fetched.length ? fetched
+      : allProducts.filter(p => p.category === KOREAN_CATEGORY || /korean|k-?beauty/i.test(p.name || ''))
+  ), [fetched, allProducts]);
 
   useEffect(() => {
     if (koreanProducts.length <= 4) return;
@@ -547,8 +563,8 @@ const KoreKartSection = ({ allProducts, setSelectedProduct, setCurrentView, setF
   if (koreanProducts.length === 0) return null;
 
   // Get current group of 4 products for the left side preview
-  const groupStart = adIndex * 4;
-  const adProducts = koreanProducts.slice(groupStart, groupStart + 4);
+  // (wraps round, so the last group is never left with fewer than 4 cards)
+  const adProducts = spotlightWindow(koreanProducts, adIndex * 4, 4);
   const favorites = koreanProducts.slice(0, 8); // Top 8 favorites on the right grid
 
   return (
@@ -599,7 +615,7 @@ const KoreKartSection = ({ allProducts, setSelectedProduct, setCurrentView, setF
                   <img loading="lazy" src={product.image} alt={product.name} className="max-h-full max-w-full object-contain group-hover:scale-110 transition-transform duration-300" />
                 </div>
                 <span className="mt-2 text-xs font-bold text-slate-700 dark:text-slate-300 group-hover:text-purple-600 transition-colors text-center leading-tight line-clamp-1 w-28">{product.name}</span>
-                <span className="text-xs font-black text-purple-600 mt-0.5">₹{product.discount_price || product.price}</span>
+                <span className="text-xs font-black text-purple-600 mt-0.5">₹{Number(product.discount_price || product.price).toLocaleString('en-IN')}</span>
               </button>
             ))}
           </div>
