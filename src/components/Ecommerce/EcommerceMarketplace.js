@@ -16,7 +16,6 @@ import {
 import api from '../../services/api';
 import { getCurrentAddress } from '../../services/currentLocation';
 import CategoryManager from '../Dashboard/CategoryManager';
-import AddressMapPicker from './AddressMapPicker';
 import { itemDeliveryFee, cartDeliveryCharge } from '../../utils/delivery';
 import HelpCenter from '../Support/HelpCenter';
 import { useAuth } from '../../contexts/AuthContext';
@@ -45,6 +44,8 @@ import { SPOTLIGHT_CARDS, KIDS_CARDS, KOREAN_CATEGORY, jewelleryCategoryOf, kids
 import { useCategoryShowcase } from './useCategoryShowcase';
 import { importInBatches } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
+// The map (Leaflet) loads only when a shopper opens it, so it doesn't weigh on every page.
+const AddressMapPicker = React.lazy(() => import('./AddressMapPicker'));
 
 const CATEGORIES = [
   { name: 'All', icon: '🌟' },
@@ -2386,6 +2387,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       }
     }
   }, [pendingSelectProductId, productsList]);
+
 
   // Initial loads — categories and settings once, products on search change
   useEffect(() => {
@@ -5979,6 +5981,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         </button>
                       </div>
                       {showAddressMap && (
+                        <React.Suspense fallback={<div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50"><span className="w-8 h-8 border-4 border-white/40 border-t-white rounded-full animate-spin" /></div>}>
                         <AddressMapPicker
                           onClose={() => setShowAddressMap(false)}
                           onConfirm={(found) => {
@@ -5988,6 +5991,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                             showToast(filled.postal_code ? 'Address filled from the map. Please check it.' : 'Address filled from the map. Please add the PIN code.');
                           }}
                         />
+                        </React.Suspense>
                       )}
                       <div className="grid grid-cols-2 gap-3">
                         <input required type="text" placeholder="Full Name" value={addressFormData.name} onChange={e => setAddressFormData({...addressFormData, name: e.target.value})} className="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 outline-none" />
