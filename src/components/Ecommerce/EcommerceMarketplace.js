@@ -6660,7 +6660,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       <option key={f.key} value={f.key}>{f.label} ({customerOrders.filter(o => matches(o, f.key)).length})</option>
                     ))}
                   </select>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
                 <div className="relative flex-1 max-w-sm">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -10976,9 +10975,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       <option key={reason} value={reason}>{reason}</option>
                     ))}
                   </select>
-                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
-                  </span>
                 </div>
                 {cancelReason && cancelReason !== 'Other' && (
                   <p className="text-[10px] font-semibold text-rose-500 flex items-center gap-1 pl-1">✓ Selected: {cancelReason}</p>

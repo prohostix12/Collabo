@@ -5,7 +5,7 @@ import {
   IndianRupee, Boxes, ImagePlus, Upload, ShoppingBag, Pencil, Trash2, Truck,
   TrendingUp, ShoppingCart, LayoutGrid, Download, FileSpreadsheet, Search,
   LayoutDashboard, ClipboardList, Tag, Wallet, Star, RotateCcw, Ban, Calendar, Layers,
-  LogOut, ChevronRight, ChevronDown, AlertCircle, Copy, User, Megaphone,
+  LogOut, ChevronRight, AlertCircle, Copy, User, Megaphone,
 } from 'lucide-react';
 import SellerAds from '../Ads/SellerAds';
 import {
@@ -532,7 +532,6 @@ const SellerDashboard = () => {
               <option value="12m">Last 12M</option>
               <option value="custom">Custom</option>
             </select>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-gray-300 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
           </div>
           <button
             onClick={handleDownloadAnalytics}
