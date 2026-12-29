@@ -167,6 +167,21 @@ const useServerProducts = ({ enabled, sellerId, params }) => {
 // Search, filter, view and selection state for ProductsPanel. It lives in the dashboard,
 // not the panel, so it survives switching tabs or opening the product form. The server
 // does the filtering and sends one page at a time, so any number of products works.
+// Products page sort options: label and the server ordering. The id tie-breaker keeps paging stable.
+export const PRODUCT_SORTS = {
+  newest: ['Newest First', '-id'],
+  oldest: ['Oldest First', 'id'],
+  updated: ['Recently Updated', '-updated_at,-id'],
+  name_asc: ['Name (A–Z)', 'name,id'],
+  name_desc: ['Name (Z–A)', '-name,id'],
+  price_asc: ['Price: Low to High', 'effective_price,id'],
+  price_desc: ['Price: High to Low', '-effective_price,id'],
+  stock_asc: ['Stock: Low to High', 'stock,id'],
+  stock_desc: ['Stock: High to Low', '-stock,id'],
+  best_selling: ['Best Selling', '-purchase_count_annotated,id'],
+  top_rated: ['Top Rated', '-rating,id'],
+};
+
 export const useProductList = ({ enabled = true, sellerId = null } = {}) => {
   const [productSearch, setProductSearch] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
@@ -174,12 +189,13 @@ export const useProductList = ({ enabled = true, sellerId = null } = {}) => {
   const [vendorFilter, setVendorFilter] = useState('all');
   // 'all', or 'latest' = only products the latest inventory upload changed.
   const [uploadFilter, setUploadFilter] = useState('all');
+  const [productSort, setProductSort] = useState('newest');
   const [selectedProductIds, setSelectedProductIds] = useState([]);
   const [productViewMode, setProductViewMode] = useState('list');
   const [showProductFilters, setShowProductFilters] = useState(false);
   const q = useDebounced(productSearch.trim());
 
-  const params = { ordering: '-id', with_upload_changes: 1 };
+  const params = { ordering: (PRODUCT_SORTS[productSort] || PRODUCT_SORTS.newest)[1], with_upload_changes: 1 };
   if (q) params.q = q;
   if (uploadFilter !== 'all') params.inventory_upload = uploadFilter;
   if (productCategoryFilter !== 'all') params.category = productCategoryFilter;
@@ -191,6 +207,7 @@ export const useProductList = ({ enabled = true, sellerId = null } = {}) => {
     ...server,
     productSearch, setProductSearch, productCategoryFilter, setProductCategoryFilter,
     productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter, uploadFilter, setUploadFilter,
+    productSort, setProductSort,
     selectedProductIds, setSelectedProductIds, productViewMode, setProductViewMode,
     showProductFilters, setShowProductFilters,
     productCategories: server.stats?.categories || [],
@@ -267,6 +284,7 @@ export const ProductsPanel = ({
   const {
     productSearch, setProductSearch, productCategoryFilter, setProductCategoryFilter,
     productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter, uploadFilter, setUploadFilter,
+    productSort, setProductSort,
     selectedProductIds, setSelectedProductIds, productViewMode, setProductViewMode,
     showProductFilters, setShowProductFilters, productCategories, filteredProducts, loading,
   } = list;
@@ -333,6 +351,15 @@ export const ProductsPanel = ({
                     </select>
                   )}
 
+                  <select
+                    aria-label="Sort products"
+                    value={productSort}
+                    onChange={(e) => setProductSort(e.target.value)}
+                    className="max-w-[180px] px-2.5 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[#0C2538] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/20"
+                  >
+                    {Object.entries(PRODUCT_SORTS).map(([id, [label]]) => <option key={id} value={id}>Sort: {label}</option>)}
+                  </select>
+
                   {/* Filter Toggle Button */}
                   <button
                     type="button"
@@ -345,7 +372,7 @@ export const ProductsPanel = ({
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5" />
                     <span>Filter</span>
-                    {(productCategoryFilter !== 'all' || productStatusFilter !== 'all') && (
+                    {(productCategoryFilter !== 'all' || productStatusFilter !== 'all' || uploadFilter !== 'all') && (
                       <span className="w-1.5 h-1.5 rounded-full bg-[#F26B3A]" />
                     )}
                   </button>

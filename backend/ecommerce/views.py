@@ -310,7 +310,7 @@ class ProductViewSet(viewsets.ModelViewSet):
     serializer_class = ProductSerializer
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'brand', 'description', 'category', 'sku']
-    ordering_fields = ['id', 'name', 'price', 'rating', 'stock', 'created_at', 'purchase_count_annotated',
+    ordering_fields = ['id', 'name', 'price', 'rating', 'stock', 'created_at', 'updated_at', 'purchase_count_annotated',
                        'effective_price', 'stock_value']
     # A fixed order keeps paging stable: without it, a product can show on two pages or none.
     ordering = ['id']
