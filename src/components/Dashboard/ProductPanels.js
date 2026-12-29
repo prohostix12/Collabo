@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowDownCircle, ArrowUpCircle, Boxes, CheckCircle2, Download, Eye, EyeOff, Film,
-  Layers, LayoutGrid, List, Package, Pencil, Search, SlidersHorizontal, Trash2, X, XCircle,
+  History, Layers, LayoutGrid, List, Package, Pencil, Search, SlidersHorizontal, Trash2, Upload, X, XCircle,
 } from 'lucide-react';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
+import { InventoryHistoryModal, InventoryUploadModal } from './InventoryImport';
 
 // The Products and Inventory pages, shared by the seller dashboard and the
 // admin store dashboard so both look and work the same.
@@ -720,6 +721,9 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }
   const [stockQty, setStockQty] = useState('1');
   const [stockExact, setStockExact] = useState('');
   const [stockSubmitting, setStockSubmitting] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  // null = closed, true = latest upload, a number = that upload.
+  const [historyFor, setHistoryFor] = useState(null);
 
   const openStockPopover = (product) => {
     setStockProductId(product.id);
@@ -880,6 +884,22 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }
                     >
                       <Download className="w-3.5 h-3.5" /> Export CSV
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setUploadOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1B6B6B] text-white hover:bg-[#155656] text-xs font-bold transition-colors"
+                    >
+                      <Upload className="w-3.5 h-3.5" /> Upload Inventory
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setHistoryFor(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 text-[#0C2538] dark:text-gray-200 hover:bg-slate-200/80 dark:hover:bg-gray-600 text-xs font-bold transition-colors"
+                    >
+                      <History className="w-3.5 h-3.5" /> Upload History
+                    </button>
                   </div>
 
                   {/* Right segmented stock health filter */}
@@ -965,7 +985,7 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }
                           </div>
                           <div className="min-w-0">
                             <p className="text-[13px] font-semibold text-[#0C2538] dark:text-white truncate">{p.name}</p>
-                            <p className="text-[11px] text-slate-400 truncate">{p.category} · #{p.id}</p>
+                            <p className="text-[11px] text-slate-400 truncate">{p.category} · #{p.id}{p.sku ? ` · SKU ${p.sku}` : ''}</p>
                           </div>
                         </div>
 
@@ -1190,6 +1210,20 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }
             </div>
           );
         })()}
+
+      {uploadOpen && (
+        <InventoryUploadModal
+          onClose={() => setUploadOpen(false)}
+          onDone={() => list.reload()}
+          onShowHistory={(id) => { setUploadOpen(false); setHistoryFor(typeof id === 'number' ? id : true); }}
+        />
+      )}
+      {historyFor !== null && (
+        <InventoryHistoryModal
+          initialImportId={typeof historyFor === 'number' ? historyFor : null}
+          onClose={() => setHistoryFor(null)}
+        />
+      )}
     </>
   );
 };

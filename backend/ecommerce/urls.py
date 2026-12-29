@@ -2,6 +2,9 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .thumbs import product_thumb
 from .restock import AdminStockAlertSummary, StockAlertView
+from .inventory_import import (
+    import_inventory, download_inventory_import, InventoryImportListView, InventoryImportChangeListView,
+)
 from .views import (
     ProductViewSet, CartViewSet, AddressViewSet, OrderViewSet, WishlistViewSet,
     CategoryViewSet, BrandViewSet, ProductReviewViewSet, CustomerReviewViewSet, VendorViewSet,
@@ -87,6 +90,10 @@ urlpatterns = [
     path('newsletter/broadcast/', NewsletterBroadcastView.as_view(), name='newsletter-broadcast'),
     path('gupshup/webhook/', gupshup_webhook, name='gupshup-webhook'),
     path('inventory-movements/', InventoryMovementListView.as_view(), name='inventory-movements'),
+    path('inventory/import/', import_inventory, name='inventory-import'),
+    path('inventory/imports/', InventoryImportListView.as_view(), name='inventory-imports'),
+    path('inventory/imports/<int:pk>/download/', download_inventory_import, name='inventory-import-download'),
+    path('inventory/import-changes/', InventoryImportChangeListView.as_view(), name='inventory-import-changes'),
     path('variant-change-log/', VariantChangeLogListView.as_view(), name='variant-change-log'),
     path('', include(router.urls)),
 ]

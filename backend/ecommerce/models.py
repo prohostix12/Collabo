@@ -95,6 +95,12 @@ class Product(models.Model):
     colors = models.JSONField(default=list, blank=True, help_text="List of color variants [{name: '', image: ''}]")
     description = models.TextField()
     stock = models.PositiveIntegerField(default=0)
+    # Warehouse and customs details, set by hand or by an inventory file upload.
+    sku = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    hs_code = models.CharField(max_length=20, blank=True, default='', help_text="HS / HSN customs code")
+    country_of_origin = models.CharField(max_length=60, blank=True, default='', help_text="Country of origin, e.g. IN or CN")
+    stock_location = models.CharField(max_length=100, blank=True, default='', help_text="Warehouse or shop location holding the stock")
+    bin_name = models.CharField(max_length=100, blank=True, default='', help_text="Shelf or bin inside the location")
     delivery = models.CharField(max_length=255, default='Free delivery by Tomorrow')
     specifications = models.JSONField(default=list, blank=True, help_text="List of specifications [{name: '', value: ''}]")
     attributes = models.JSONField(
@@ -212,6 +218,10 @@ class ProductVariant(models.Model):
         help_text="Optional '#rrggbb' swatch colour for this variant (only meaningful when attributes includes a colour-like key). Purely cosmetic — never used for matching/uniqueness.",
     )
     low_stock_threshold = models.PositiveIntegerField(default=5)
+    hs_code = models.CharField(max_length=20, blank=True, default='')
+    country_of_origin = models.CharField(max_length=60, blank=True, default='')
+    stock_location = models.CharField(max_length=100, blank=True, default='')
+    bin_name = models.CharField(max_length=100, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -308,6 +318,7 @@ class InventoryMovement(models.Model):
         ('order_cancelled', 'Order Cancelled / Returned / Refunded'),
         ('manual_adjustment', 'Manual Adjustment'),
         ('bulk_update', 'Bulk Update'),
+        ('inventory_import', 'Inventory File Upload'),
     )
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='inventory_movements')
     variant = models.ForeignKey(ProductVariant, on_delete=models.SET_NULL, null=True, blank=True, related_name='movements')
@@ -324,6 +335,63 @@ class InventoryMovement(models.Model):
 
     def __str__(self):
         return f"{self.product.name}: {'+' if self.change >= 0 else ''}{self.change} ({self.reason})"
+
+
+class InventoryImport(models.Model):
+    """One inventory file upload: who sent which file, when, and what it did.
+    Each line of the file gets an InventoryImportChange, so an admin can check
+    every change afterwards."""
+    STATUS_CHOICES = (
+        ('running', 'In progress'),
+        ('completed', 'Completed'),
+    )
+    uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='inventory_imports')
+    file_name = models.CharField(max_length=255, blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='running')
+    stock_column = models.CharField(max_length=40, blank=True, default='', help_text="File column the new stock was read from")
+    total_rows = models.PositiveIntegerField(default=0)
+    updated_count = models.PositiveIntegerField(default=0)
+    unchanged_count = models.PositiveIntegerField(default=0)
+    not_found_count = models.PositiveIntegerField(default=0)
+    skipped_count = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Inventory upload #{self.pk} ({self.file_name})"
+
+
+class InventoryImportChange(models.Model):
+    """One line of an inventory upload and what it changed. Product name and SKU
+    are copied in, so the record stays readable if the product is deleted later."""
+    STATUS_CHOICES = (
+        ('updated', 'Updated'),
+        ('unchanged', 'No change'),
+        ('not_found', 'Not found'),
+        ('skipped', 'Skipped'),
+    )
+    upload = models.ForeignKey(InventoryImport, on_delete=models.CASCADE, related_name='changes')
+    row_number = models.PositiveIntegerField(help_text="Line in the uploaded file (the header is line 1)")
+    source_file = models.CharField(max_length=120, blank=True, default='')
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name='inventory_import_changes')
+    variant = models.ForeignKey(ProductVariant, on_delete=models.SET_NULL, null=True, blank=True, related_name='inventory_import_changes')
+    product_name = models.CharField(max_length=255, blank=True, default='')
+    sku = models.CharField(max_length=64, blank=True, default='')
+    matched_by = models.CharField(max_length=10, blank=True, default='', help_text="sku or title")
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES)
+    changes = models.JSONField(default=dict, blank=True, help_text="{field: {'old': ..., 'new': ...}} for changed fields only")
+    message = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['row_number']
+        indexes = [models.Index(fields=['upload', 'status'])]
+
+    def __str__(self):
+        return f"Upload #{self.upload_id} line {self.row_number}: {self.status}"
 
 
 class Cart(models.Model):
