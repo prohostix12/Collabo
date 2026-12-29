@@ -2388,6 +2388,38 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     }
   }, [pendingSelectProductId, productsList]);
 
+  // Only the first page of products is loaded up front (1,000 of a much bigger catalog),
+  // so a product link (?pid= or #details:) to any other product would wait on
+  // "Loading product..." forever. Fetch that one product instead.
+  useEffect(() => {
+    const id = pendingSelectProductId;
+    if (!id || allProducts.length === 0) return undefined;
+    if (allProducts.some(p => String(p.id) === String(id))) return undefined;
+    let cancelled = false;
+    api.get(`/ecommerce/products/${id}/`)
+      .then(res => {
+        if (cancelled) return;
+        const p = res.data;
+        setSelectedProduct({
+          ...p,
+          discountPrice: Number(p.discount_price),
+          discountPercent: p.discount_percent,
+          reviewsCount: p.reviews_count,
+          purchaseCount: p.purchase_count || 0,
+          price: Number(p.price),
+        });
+        setCurrentView('details');
+        setPendingSelectProductId(null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPendingSelectProductId(null);
+        setCurrentView('home');
+        showToast('This product is no longer available', 'error');
+      });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSelectProductId, allProducts]);
 
   // Initial loads — categories and settings once, products on search change
   useEffect(() => {
