@@ -12,7 +12,7 @@ const positionError = (err) => {
   }
 };
 
-const getPosition = () => new Promise((resolve, reject) => {
+export const getPosition = () => new Promise((resolve, reject) => {
   if (!navigator.geolocation) {
     reject(new Error('This browser cannot share your location. Please type the address.'));
     return;
@@ -26,19 +26,19 @@ const getPosition = () => new Promise((resolve, reject) => {
 
 const first = (...values) => values.find(v => v && String(v).trim()) || '';
 
-// Returns { street_address, city, district, state, postal_code }.
-export const getCurrentAddress = async () => {
-  const { latitude, longitude } = await getPosition();
+// Address fields for a point: { street_address, city, district, state, postal_code, label }.
+export const reverseGeocode = async (latitude, longitude, { signal } = {}) => {
   const url = 'https://nominatim.openstreetmap.org/reverse?' + new URLSearchParams({
     lat: latitude, lon: longitude, format: 'jsonv2', addressdetails: '1', 'accept-language': 'en',
   });
   let data;
   try {
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const res = await fetch(url, { headers: { Accept: 'application/json' }, signal });
     if (!res.ok) throw new Error(String(res.status));
     data = await res.json();
-  } catch {
-    throw new Error('Found your location, but could not look up its address. Please type it.');
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new Error('Could not look up the address for this spot. Please type it.');
   }
   const a = data?.address || {};
   const street = [a.house_number, a.building, a.amenity, a.road, first(a.suburb, a.neighbourhood, a.residential)]
@@ -51,5 +51,13 @@ export const getCurrentAddress = async () => {
     district: first(a.state_district, a.district, a.county, city),
     state: first(a.state),
     postal_code: first(a.postcode).replace(/\s+/g, ''),
+    label: data?.display_name || '',
   };
+};
+
+// The address where the shopper is now (without the display label).
+export const getCurrentAddress = async () => {
+  const { latitude, longitude } = await getPosition();
+  const { label, ...fields } = await reverseGeocode(latitude, longitude);
+  return fields;
 };

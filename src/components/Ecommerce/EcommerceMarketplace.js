@@ -16,6 +16,7 @@ import {
 import api from '../../services/api';
 import { getCurrentAddress } from '../../services/currentLocation';
 import CategoryManager from '../Dashboard/CategoryManager';
+import AddressMapPicker from './AddressMapPicker';
 import { itemDeliveryFee, cartDeliveryCharge } from '../../utils/delivery';
 import HelpCenter from '../Support/HelpCenter';
 import { useAuth } from '../../contexts/AuthContext';
@@ -2037,6 +2038,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   };
 
   const [locatingAddress, setLocatingAddress] = useState(false);
+  const [showAddressMap, setShowAddressMap] = useState(false);
   // Fills the address form from the browser's location. Only fields the lookup found are
   // replaced; the shopper can still edit everything before saving.
   const fillAddressFromLocation = async () => {
@@ -5957,16 +5959,36 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   
                   {showAddressForm ? (
                     <form onSubmit={handleSaveAddress} className="space-y-3 bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
-                      <button
-                        type="button"
-                        onClick={fillAddressFromLocation}
-                        disabled={locatingAddress}
-                        className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-orange-300 dark:border-orange-500/40 bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 font-bold text-xs transition-colors disabled:opacity-60 disabled:cursor-wait"
-                      >
-                        {locatingAddress
-                          ? <><span className="w-3.5 h-3.5 border-2 border-orange-300 border-t-orange-600 rounded-full animate-spin" /> Finding your location…</>
-                          : <><LocateFixed className="w-4 h-4" /> Use my current location</>}
-                      </button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={fillAddressFromLocation}
+                          disabled={locatingAddress}
+                          className="flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-orange-300 dark:border-orange-500/40 bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 font-bold text-xs transition-colors disabled:opacity-60 disabled:cursor-wait"
+                        >
+                          {locatingAddress
+                            ? <><span className="w-3.5 h-3.5 border-2 border-orange-300 border-t-orange-600 rounded-full animate-spin" /> Finding your location…</>
+                            : <><LocateFixed className="w-4 h-4" /> Use my current location</>}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowAddressMap(true)}
+                          className="flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-orange-300 dark:border-orange-500/40 bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-500/10 font-bold text-xs transition-colors"
+                        >
+                          <MapPin className="w-4 h-4" /> Choose on map
+                        </button>
+                      </div>
+                      {showAddressMap && (
+                        <AddressMapPicker
+                          onClose={() => setShowAddressMap(false)}
+                          onConfirm={(found) => {
+                            const filled = Object.fromEntries(Object.entries(found).filter(([, v]) => v));
+                            setAddressFormData(prev => ({ ...prev, ...filled }));
+                            setShowAddressMap(false);
+                            showToast(filled.postal_code ? 'Address filled from the map. Please check it.' : 'Address filled from the map. Please add the PIN code.');
+                          }}
+                        />
+                      )}
                       <div className="grid grid-cols-2 gap-3">
                         <input required type="text" placeholder="Full Name" value={addressFormData.name} onChange={e => setAddressFormData({...addressFormData, name: e.target.value})} className="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 outline-none" />
                         <input required type="text" placeholder="Phone Number" value={addressFormData.phone} onChange={e => setAddressFormData({...addressFormData, phone: e.target.value})} className="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 outline-none" />

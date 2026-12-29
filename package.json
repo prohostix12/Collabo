@@ -8,6 +8,7 @@
     "autoprefixer": "^10.4.16",
     "axios": "^1.6.0",
     "framer-motion": "^12.33.0",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.292.0",
     "postcss": "^8.4.31",
     "puppeteer": "^24.43.1",
