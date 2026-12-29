@@ -2409,6 +2409,11 @@ const SellerDashboard = () => {
             setProducts(prev => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
             if (analytics) fetchAnalytics();
           }}
+          onInventoryUploaded={() => {
+            fetchProducts();
+            reloadProductLists();
+            if (analytics) fetchAnalytics();
+          }}
         />
       )}
 

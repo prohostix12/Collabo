@@ -8424,6 +8424,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                     onAdd={openNewProductForm}
                     onStockChanged={applyStockChange}
                     onManageVariants={setVariantManagerProduct}
+                    onInventoryUploaded={refreshCatalog}
                   />
                 )}
               </div>

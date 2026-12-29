@@ -709,8 +709,9 @@ export const ProductsPanel = ({
 };
 
 // onStockChanged receives the updated product. onManageVariants is optional: when given,
-// products with variants are restocked there instead of at product level.
-export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }) => {
+// products with variants are restocked there instead of at product level. onInventoryUploaded
+// runs after an inventory file changed many products at once, so other product lists reload.
+export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants, onInventoryUploaded }) => {
   const {
     inventorySearch, setInventorySearch, inventoryStockFilter, setInventoryStockFilter,
     inventoryCategoryFilter, setInventoryCategoryFilter, inventorySort, setInventorySort,
@@ -1214,7 +1215,7 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }
       {uploadOpen && (
         <InventoryUploadModal
           onClose={() => setUploadOpen(false)}
-          onDone={() => list.reload()}
+          onDone={() => { list.reload(); onInventoryUploaded?.(); }}
           onShowHistory={(id) => { setUploadOpen(false); setHistoryFor(typeof id === 'number' ? id : true); }}
         />
       )}
