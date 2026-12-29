@@ -52,7 +52,7 @@ class VisualSearchHelper {
               leading: Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.peacock.withOpacity(0.1),
+                  color: AppColors.peacock.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.photo_camera_rounded, color: AppColors.peacock),
@@ -67,7 +67,7 @@ class VisualSearchHelper {
               leading: Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.purple.withOpacity(0.1),
+                  color: Colors.purple.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.photo_library_rounded, color: Colors.purple),
@@ -185,7 +185,7 @@ class _VisualSearchScanningDialogState extends State<_VisualSearchScanningDialog
                       File(widget.imagePath),
                       fit: BoxFit.cover,
                     ),
-                    Container(color: Colors.black.withOpacity(0.2)),
+                    Container(color: Colors.black.withValues(alpha: 0.2)),
                     AnimatedBuilder(
                       animation: _scannerCtrl,
                       builder: (ctx, child) {
@@ -199,7 +199,7 @@ class _VisualSearchScanningDialogState extends State<_VisualSearchScanningDialog
                               color: AppColors.accentYellow,
                               boxShadow: [
                                 BoxShadow(
-                                  color: AppColors.accentYellow.withOpacity(0.9),
+                                  color: AppColors.accentYellow.withValues(alpha: 0.9),
                                   blurRadius: 10,
                                   spreadRadius: 3,
                                 ),

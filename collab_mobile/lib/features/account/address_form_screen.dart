@@ -140,14 +140,14 @@ class _AddressFormScreenState extends ConsumerState<AddressFormScreen> {
                     margin: const EdgeInsets.only(bottom: AppSpacing.md),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(color: AppTheme.peacockBlue.withOpacity(0.25), width: 1.5),
+                      side: BorderSide(color: AppTheme.peacockBlue.withValues(alpha: 0.25), width: 1.5),
                     ),
                     child: Container(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: [
-                            AppTheme.peacockBlue.withOpacity(0.08),
-                            AppTheme.saffronOrange.withOpacity(0.06),
+                            AppTheme.peacockBlue.withValues(alpha: 0.08),
+                            AppTheme.saffronOrange.withValues(alpha: 0.06),
                           ],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,

@@ -18,7 +18,6 @@ import '../account/location_picker_screen.dart';
 import '../auth/auth_controller.dart';
 import '../catalog/catalog_providers.dart';
 import '../notifications/notifications_provider.dart';
-import '../../data/models/address.dart';
 import 'home_banners.dart';
 import 'home_extras.dart';
 import 'home_feed.dart';
@@ -1142,16 +1141,16 @@ class _LocationSelectionBottomSheet extends ConsumerWidget {
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                border: Border.all(color: AppColors.primary.withOpacity(0.3)),
+                border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
                 borderRadius: BorderRadius.circular(12),
-                color: AppColors.primary.withOpacity(0.04),
+                color: AppColors.primary.withValues(alpha: 0.04),
               ),
               child: Row(
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppColors.primary.withOpacity(0.1),
+                      color: AppColors.primary.withValues(alpha: 0.1),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.my_location_rounded, color: AppColors.primary, size: 20),
@@ -1219,7 +1218,7 @@ class _LocationSelectionBottomSheet extends ConsumerWidget {
                             width: isSelected ? 1.5 : 1,
                           ),
                           borderRadius: BorderRadius.circular(10),
-                          color: isSelected ? AppColors.primary.withOpacity(0.02) : Colors.white,
+                          color: isSelected ? AppColors.primary.withValues(alpha: 0.02) : Colors.white,
                         ),
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
@@ -1257,7 +1256,7 @@ class _LocationSelectionBottomSheet extends ConsumerWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
-                error: (_, __) => const SizedBox(),
+                error: (_, _) => const SizedBox(),
               ),
             const SizedBox(height: 8),
             Row(

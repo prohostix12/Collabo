@@ -1316,7 +1316,7 @@ class _WriteReviewSheetState extends ConsumerState<WriteReviewSheet> {
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   minimumSize: Size.zero,
-                  side: BorderSide(color: AppTheme.peacockBlue.withOpacity(0.3)),
+                  side: BorderSide(color: AppTheme.peacockBlue.withValues(alpha: 0.3)),
                 ),
               ),
               const SizedBox(width: 10),
@@ -1327,7 +1327,7 @@ class _WriteReviewSheetState extends ConsumerState<WriteReviewSheet> {
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   minimumSize: Size.zero,
-                  side: BorderSide(color: AppTheme.peacockBlue.withOpacity(0.3)),
+                  side: BorderSide(color: AppTheme.peacockBlue.withValues(alpha: 0.3)),
                 ),
               ),
             ],
@@ -1355,7 +1355,7 @@ class _WriteReviewSheetState extends ConsumerState<WriteReviewSheet> {
                       height: 80,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppTheme.peacockBlue.withOpacity(0.3)),
+                        border: Border.all(color: AppTheme.peacockBlue.withValues(alpha: 0.3)),
                         color: Colors.grey.shade100,
                       ),
                       clipBehavior: Clip.antiAlias,

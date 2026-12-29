@@ -187,7 +187,8 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
             : (data['display_name']?.toString().split(',').first ?? '');
 
         _city = (addr['city'] ?? addr['town'] ?? addr['village'] ?? addr['municipality'] ?? addr['suburb'] ?? '').toString();
-        _district = (addr['county'] ?? addr['state_district'] ?? addr['district'] ?? _city).toString();
+        // In India OSM puts the taluk in 'county' and the district in 'state_district'.
+        _district = (addr['state_district'] ?? addr['district'] ?? addr['county'] ?? _city).toString();
         _state = (addr['state'] ?? '').toString();
         _postalCode = (addr['postcode'] ?? '').toString();
         _formattedDisplay = data['display_name']?.toString() ?? _streetAddress;
@@ -261,7 +262,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                       borderRadius: BorderRadius.circular(20),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.2),
+                          color: Colors.black.withValues(alpha: 0.2),
                           blurRadius: 8,
                           offset: const Offset(0, 4),
                         ),
@@ -298,11 +299,11 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.92),
+                color: Colors.white.withValues(alpha: 0.92),
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
+                    color: Colors.black.withValues(alpha: 0.1),
                     blurRadius: 6,
                     offset: const Offset(0, 2),
                   ),
@@ -373,7 +374,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: AppTheme.peacockBlue.withOpacity(0.1),
+                            color: AppTheme.peacockBlue.withValues(alpha: 0.1),
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(Icons.location_on, color: AppTheme.peacockBlue, size: 22),

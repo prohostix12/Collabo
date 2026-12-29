@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Collabo uses your location only when you ask, to fill in your delivery address.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

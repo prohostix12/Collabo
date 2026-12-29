@@ -95,7 +95,7 @@ class FeedTabsDelegate extends SliverPersistentHeaderDelegate {
                           width: 44,
                           height: 38,
                           decoration: BoxDecoration(
-                            color: on ? AppTheme.peacockBlue.withOpacity(0.12) : const Color(0xFFF0F3F7),
+                            color: on ? AppTheme.peacockBlue.withValues(alpha: 0.12) : const Color(0xFFF0F3F7),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           clipBehavior: Clip.antiAlias,
