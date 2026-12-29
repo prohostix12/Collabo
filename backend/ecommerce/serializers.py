@@ -9,6 +9,12 @@ class CategorySerializer(serializers.ModelSerializer):
         model = Category
         fields = ['id', 'name', 'icon', 'order', 'attribute_schema', 'parent']
 
+    def validate_name(self, name):
+        name = (name or '').strip()
+        if not name:
+            raise serializers.ValidationError('Give the category a name.')
+        return name
+
     def validate_parent(self, parent):
         # One level only: a main category holds subcategories, a subcategory holds nothing.
         if parent is None:

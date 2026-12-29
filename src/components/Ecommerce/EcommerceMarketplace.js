@@ -11,10 +11,11 @@ import {
   LayoutGrid, Cpu, Smartphone, Shirt, ShoppingBasket, Home as HomeIcon,
   Armchair, Dumbbell, BookOpen, Gamepad2, Plug, Film, Download,
   Mail, Shield, Calendar, Headphones, HeartPulse, Bath, Truck, Share2, Menu, ChevronLeft,
-  Baby, Flower2, Gift, Gem, Trophy, Hammer, Wallet, ExternalLink, Upload, ChevronDown, ChevronUp, Monitor
+  Baby, Flower2, Gift, Gem, Trophy, Hammer, Wallet, ExternalLink, Upload, ChevronDown, Monitor
 } from 'lucide-react';
 import api from '../../services/api';
 import { getCurrentAddress } from '../../services/currentLocation';
+import CategoryManager from '../Dashboard/CategoryManager';
 import { itemDeliveryFee, cartDeliveryCharge } from '../../utils/delivery';
 import HelpCenter from '../Support/HelpCenter';
 import { useAuth } from '../../contexts/AuthContext';
@@ -1501,7 +1502,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const categoryMainOf = useMemo(() => mainCategoryOf(categoryTree), [categoryTree]);
   const catFlyout = useCategoryFlyout();
   const [newCatParent, setNewCatParent] = useState('');
-  const [catSearch, setCatSearch] = useState('');
   const [brandsList, setBrandsList] = useState([]);
   const [dynamicCategories, setDynamicCategories] = useState([{ name: 'All', icon: '🌟' }]);
   const [dynamicBrands, setDynamicBrands] = useState(BRANDS);
@@ -9069,130 +9069,17 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                   </div>
                 </div>
 
-                {/* Categories List */}
-                <div className="lg:col-span-8 bg-white dark:bg-slate-905 border border-slate-200/50 dark:border-slate-800/50 p-6 rounded-3xl space-y-4 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="font-extrabold text-sm dark:text-white">Active Product Categories</h3>
-                      <p className="text-[11px] text-slate-400 font-semibold">{categoryTree.length} main categories · {categoriesList.length - categoryTree.length} subcategories. Shoppers see the main categories; hovering one lists its subcategories.</p>
-                    </div>
-                    <div className="relative w-full sm:w-56">
-                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-                      <input
-                        type="text"
-                        aria-label="Search categories"
-                        value={catSearch}
-                        onChange={(e) => setCatSearch(e.target.value)}
-                        placeholder="Search categories"
-                        className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl py-1.5 pl-8 pr-3 text-xs font-bold focus:outline-none dark:text-white"
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-3 max-h-[640px] overflow-y-auto pr-1">
-                    {(() => {
-                      const q = catSearch.trim().toLowerCase();
-                      const visible = categoryTree
-                        .map(main => ({ main, subs: !q || main.name.toLowerCase().includes(q) ? main.subcategories : main.subcategories.filter(s => s.name.toLowerCase().includes(q)) }))
-                        .filter(({ main, subs }) => !q || main.name.toLowerCase().includes(q) || subs.length > 0);
-                      if (categoriesList.length === 0) return <p className="text-xs text-slate-500 font-semibold text-center py-4">No categories found.</p>;
-                      if (visible.length === 0) return <p className="text-xs text-slate-500 font-semibold text-center py-4">No categories match "{catSearch}".</p>;
-                      // Saves a new order for one group (the main categories, or one main's subcategories).
-                      const moveWithin = async (siblings, idx, dir) => {
-                        const swapped = [...siblings];
-                        [swapped[idx], swapped[idx + dir]] = [swapped[idx + dir], swapped[idx]];
-                        const ids = new Map(siblings.map((s, i) => [s.id, swapped[i].id]));
-                        const ordered = categoryTree.flatMap(c => [c, ...c.subcategories]).map(c => ids.get(c.id) ?? c.id);
-                        try { await api.post('/ecommerce/categories/reorder/', { ids: ordered }); }
-                        catch (err) { console.error(err); showToast('Failed to save order', 'error'); }
-                        fetchCategoriesAndBrands();
-                      };
-                      const setParent = async (cat, parentId) => {
-                        try {
-                          await api.patch(`/ecommerce/categories/${cat.id}/`, { parent: parentId ? Number(parentId) : null });
-                          showToast(parentId ? `"${cat.name}" moved under "${categoryTree.find(c => c.id === Number(parentId))?.name}"` : `"${cat.name}" is now a main category`);
-                        } catch (err) {
-                          const data = err.response?.data;
-                          showToast((data && typeof data === 'object' ? Object.values(data).flat().join(' ') : null) || 'Failed to move category', 'error');
-                        }
-                        fetchCategoriesAndBrands();
-                      };
-                      const renderRow = (cat, siblings, idx, isMain) => (
-                        <div key={cat.id} className={`p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${isMain ? 'bg-slate-50 dark:bg-slate-800/60' : 'bg-white dark:bg-slate-900'}`}>
-                          <div className="flex items-center gap-3 font-bold min-w-0">
-                            {storeSettings.category_images?.[cat.name]
-                              ? <img src={storeSettings.category_images[cat.name]} alt={cat.name} className={isMain ? 'w-8 h-8 object-contain' : 'w-6 h-6 object-contain'} />
-                              : <span className={isMain ? 'text-2xl' : 'text-lg'}>{cat.icon}</span>}
-                            <span className={`dark:text-white truncate ${isMain ? 'text-[13px]' : 'font-semibold text-slate-600 dark:text-slate-300'}`}>{cat.name}</span>
-                            {isMain && cat.subcategories.length > 0 && <span className="shrink-0 text-[10px] font-bold text-slate-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full px-2 py-0.5">{cat.subcategories.length} sub</span>}
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                          <select
-                            aria-label={`Main category for ${cat.name}`}
-                            title={isMain && cat.subcategories.length ? 'Move its subcategories out first' : 'Main category'}
-                            disabled={isMain && cat.subcategories.length > 0}
-                            value={cat.parent || ''}
-                            onChange={(e) => setParent(cat, e.target.value)}
-                            className="max-w-[150px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1 px-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 focus:outline-none disabled:opacity-40"
-                          >
-                            <option value="">Main category</option>
-                            {categoryTree.filter(c => c.id !== cat.id).map(c => <option key={c.id} value={c.id}>Under: {c.name}</option>)}
-                          </select>
-                          <div className="flex flex-col -my-1">
-                            <button title="Move up" disabled={idx === 0} onClick={() => moveWithin(siblings, idx, -1)} className="p-0.5 text-slate-400 hover:text-orange-500 disabled:opacity-20 disabled:cursor-not-allowed">
-                              <ChevronUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button title="Move down" disabled={idx === siblings.length - 1} onClick={() => moveWithin(siblings, idx, 1)} className="p-0.5 text-slate-400 hover:text-orange-500 disabled:opacity-20 disabled:cursor-not-allowed">
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <label title="Upload image" className="cursor-pointer p-1.5 text-slate-500 hover:text-orange-500 hover:bg-orange-50 dark:hover:bg-slate-700 rounded-lg border border-slate-200 dark:border-slate-700">
-                            <Upload className="w-4 h-4" />
-                            <input type="file" accept="image/*" className="hidden" onChange={async (e) => {
-                              const d = await pickCategoryImage(e.target.files[0]); e.target.value = '';
-                              if (!d) return;
-                              try { await saveCategoryImage(cat.name, d); showToast('Category image updated'); }
-                              catch (err) { console.error(err); showToast('Failed to save image', 'error'); }
-                            }} />
-                          </label>
-                          {storeSettings.category_images?.[cat.name] && (
-                            <button title="Remove image" onClick={async () => {
-                              try { await saveCategoryImage(cat.name, ''); showToast('Category image removed'); }
-                              catch (err) { console.error(err); showToast('Failed to remove image', 'error'); }
-                            }} className="p-1.5 text-slate-500 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-slate-700 rounded-lg border border-slate-200 dark:border-slate-700">
-                              <X className="w-4 h-4" />
-                            </button>
-                          )}
-                          <button 
-                            onClick={async () => {
-                              if (window.confirm(cat.subcategories?.length ? `Delete main category "${cat.name}"? Its ${cat.subcategories.length} subcategories will become main categories.` : `Are you sure you want to delete category "${cat.name}"?`)) {
-                                try {
-                                  await api.delete(`/ecommerce/categories/${cat.id}/`);
-                                  fetchCategoriesAndBrands();
-                                } catch (err) {
-                                  console.error("Error deleting category:", err);
-                                  showToast("Failed to delete category", 'error');
-                                }
-                              }
-                            }}
-                            className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-lg border border-rose-100 dark:border-rose-900/30"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                          </div>
-                        </div>
-                      );
-                      return visible.map(({ main, subs }) => (
-                        <div key={main.id} className="rounded-2xl border border-slate-100 dark:border-slate-700/50 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
-                          {renderRow(main, categoryTree, categoryTree.indexOf(main), true)}
-                          {subs.length > 0 && (
-                            <div className="pl-6 divide-y divide-slate-100 dark:divide-slate-800">
-                              {subs.map(sub => renderRow(sub, main.subcategories, main.subcategories.indexOf(sub), false))}
-                            </div>
-                          )}
-                        </div>
-                      ));
-                    })()}
-                  </div>
+                {/* Categories List: main categories and subcategories on separate tabs */}
+                <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 p-6 rounded-3xl shadow-sm">
+                  <CategoryManager
+                    categoriesList={categoriesList}
+                    categoryTree={categoryTree}
+                    categoryImages={storeSettings.category_images || {}}
+                    saveCategoryImage={saveCategoryImage}
+                    pickCategoryImage={pickCategoryImage}
+                    showToast={showToast}
+                    onChanged={() => { fetchCategoriesAndBrands(); fetchStoreSettings(); }}
+                  />
                 </div>
               </div>
             )}

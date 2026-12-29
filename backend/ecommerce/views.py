@@ -155,6 +155,26 @@ class VendorViewSet(viewsets.ModelViewSet):
             return [require_rbac_permission('products.edit', 'products.manage', 'sellers.edit', 'sellers.manage', require_all=False)()]
         return [require_rbac_permission('products.delete', 'products.manage', 'sellers.delete', 'sellers.manage', require_all=False)()]
 
+def _rename_category(old, new):
+    """Products, the category image and sellers' category lists refer to a category by
+    name, so a rename has to follow it there too, or they'd lose their category."""
+    from accounts.models import SellerProfile
+    Product.objects.filter(category=old).update(category=new)
+    for settings_row in StoreSettings.objects.all():
+        images = dict(settings_row.category_images or {})
+        if old in images:
+            images[new] = images.pop(old)
+            settings_row.category_images = images
+            settings_row.save(update_fields=['category_images'])
+    changed = []
+    for profile in SellerProfile.objects.exclude(selling_categories=[]).only('id', 'selling_categories'):
+        cats = profile.selling_categories or []
+        if old in cats:
+            profile.selling_categories = [new if c == old else c for c in cats]
+            changed.append(profile)
+    SellerProfile.objects.bulk_update(changed, ['selling_categories'])
+
+
 class CategoryViewSet(viewsets.ModelViewSet):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
@@ -170,6 +190,13 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        old_name = serializer.instance.name
+        with transaction.atomic():
+            category = serializer.save()
+            if category.name != old_name:
+                _rename_category(old_name, category.name)
 
     @action(
         detail=False,
