@@ -36,6 +36,7 @@ import { useStorefrontListing } from './useStorefrontListing';
 import ProductDescription, { SECTION_TITLE } from './ProductDescription';
 import { customerSpecs } from './productSpecs';
 import ProductImageZoom from './ProductImageZoom';
+import { resolveHeroSlides } from './heroSlides';
 import { SPOTLIGHT_CARDS, KIDS_CARDS, KOREAN_CATEGORY, jewelleryCategoryOf, kidsCategoryOf, isJewelleryPiece, isToy, orderKorean, spotlightWindow } from './spotlight';
 import { useCategoryShowcase } from './useCategoryShowcase';
 import { importInBatches } from '../../services/bulkImport';
@@ -3631,19 +3632,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
               {/* 3 Smaller Offer Products Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-4">
                 {(() => {
-                  let slides = storeSettings.hero_card_slides && storeSettings.hero_card_slides.length > 0 
-                    ? storeSettings.hero_card_slides 
-                    : [];
-
-                  if (slides.length === 0 && allProducts.length > 0) {
-                    slides = allProducts.slice(0, 3).map(p => ({
-                      title: p.name.length > 20 ? p.name.substring(0, 20) + '...' : p.name,
-                      subtitle: p.category,
-                      image: p.image,
-                      product_id: p.id
-                    }));
-                  }
-                  
+                  // Cards whose product was deleted are replaced by other products
+                  const slides = resolveHeroSlides(storeSettings.hero_card_slides, allProducts);
                   if (slides.length === 0) return null;
                       
                   return slides.slice(0, 3).map((offer, idx) => {
