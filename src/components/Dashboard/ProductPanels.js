@@ -224,10 +224,10 @@ export const useInventoryList = ({ enabled = true, sellerId = null } = {}) => {
   const [inventorySearch, setInventorySearch] = useState('');
   const [inventoryStockFilter, setInventoryStockFilter] = useState('all');
   const [inventoryCategoryFilter, setInventoryCategoryFilter] = useState('all');
-  const [inventorySort, setInventorySort] = useState('stock_asc');
+  const [inventorySort, setInventorySort] = useState('name_asc');
   const q = useDebounced(inventorySearch.trim());
 
-  const params = { ordering: INVENTORY_ORDERING[inventorySort] || INVENTORY_ORDERING.stock_asc };
+  const params = { ordering: INVENTORY_ORDERING[inventorySort] || INVENTORY_ORDERING.name_asc };
   if (q) params.q = q;
   if (inventoryStockFilter !== 'all') params.stock_level = inventoryStockFilter;
   if (inventoryCategoryFilter !== 'all') params.category = inventoryCategoryFilter;
@@ -918,10 +918,10 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants, 
                       onChange={(e) => setInventorySort(e.target.value)}
                       className="px-2.5 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-[#0C2538] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/20"
                     >
+                      <option value="name_asc">Sort: Name (A–Z)</option>
                       <option value="stock_asc">Sort: Lowest Stock</option>
                       <option value="stock_desc">Sort: Highest Stock</option>
                       <option value="value_desc">Sort: Highest Stock Value</option>
-                      <option value="name_asc">Sort: Name (A–Z)</option>
                     </select>
 
                     <button
