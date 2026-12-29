@@ -17,6 +17,45 @@ const STATUS = {
   skipped: { label: 'Skipped', badge: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' },
 };
 const fmt = (n) => Number(n || 0).toLocaleString('en-IN');
+
+// SKU and warehouse/customs fields, as the product form edits them.
+export const EMPTY_CODES = { sku: '', hs_code: '', country_of_origin: '', stock_location: '', bin_name: '' };
+export const codesOf = (p) => Object.fromEntries(Object.keys(EMPTY_CODES).map((k) => [k, (p && p[k]) || '']));
+const CODE_INPUTS = [
+  ['sku', 'SKU', 64, 'e.g. 25097_gold_rose_1pc'],
+  ['hs_code', 'HS Code', 20, 'e.g. 67021000'],
+  ['country_of_origin', 'Country of Origin', 60, 'e.g. IN or CN'],
+  ['stock_location', 'Location', 100, 'e.g. Shop Location'],
+  ['bin_name', 'Bin', 100, 'Shelf or bin'],
+];
+
+// Grid cells for those fields; drop them into the product form's field grid.
+export const InventoryCodeFields = ({ value, onChange, inputClass, labelClass }) => CODE_INPUTS.map(([key, label, max, hint]) => (
+  <div key={key}>
+    <label className={labelClass}>{label}</label>
+    <input
+      type="text"
+      maxLength={max}
+      placeholder={hint}
+      aria-label={label}
+      value={value[key] || ''}
+      onChange={(e) => onChange({ ...value, [key]: e.target.value })}
+      className={inputClass}
+    />
+  </div>
+));
+
+// "Stock 10 → 191 · upload #1, 29 Dec" for a product the last inventory upload changed.
+export const UploadChangeNote = ({ change, className = '' }) => {
+  if (!change?.changes) return null;
+  const parts = Object.entries(change.changes).map(([f, c]) => (f === 'stock' ? `Stock ${c.old} → ${c.new}` : FIELD_LABELS[f] || f));
+  const day = change.date ? new Date(change.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '';
+  return (
+    <p className={`text-[10.5px] text-[#1B6B6B] truncate ${className}`} title={`Inventory upload #${change.upload} (${change.file_name})`}>
+      Updated by upload #{change.upload}{day ? `, ${day}` : ''}: {parts.join(', ')}
+    </p>
+  );
+};
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 const Modal = ({ title, icon: Icon, onClose, children, wide }) => (

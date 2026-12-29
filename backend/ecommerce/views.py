@@ -35,7 +35,7 @@ from accounts.rbac import (
     require_rbac_permission,
     user_has_any_permission,
 )
-from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog
+from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog, InventoryImportChange
 from django.http import FileResponse
 from .branding import collabo_q, is_catalog_admin
 from .shipping import cart_delivery_charge
@@ -254,7 +254,7 @@ def _apply_list_filters(queryset, params):
     """Filters behind the dashboard Products/Inventory pages and the storefront listing."""
     q = (params.get('q') or '').strip()
     if q:
-        match = Q(name__icontains=q) | Q(category__icontains=q)
+        match = Q(name__icontains=q) | Q(category__icontains=q) | Q(sku__icontains=q)
         if q.isdigit():
             match |= Q(pk=int(q))
         queryset = queryset.filter(match)
@@ -397,6 +397,21 @@ class ProductViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(status='approved', is_active=True)
 
         queryset = _apply_list_filters(queryset, self.request.query_params)
+
+        # Dashboard only: the inventory uploads that changed these products.
+        if is_admin or is_own_listings:
+            params = self.request.query_params
+            changes = InventoryImportChange.objects.filter(status='updated')
+            upload = params.get('inventory_upload', '')
+            if upload == 'latest':
+                scope = changes.filter(product__seller_id=seller_id) if seller_id else changes
+                upload = str(scope.order_by('-upload_id').values_list('upload_id', flat=True).first() or 0)
+            if upload.isdigit():
+                queryset = queryset.filter(pk__in=changes.filter(upload_id=int(upload)).values('product_id'))
+            if params.get('with_upload_changes'):
+                queryset = queryset.prefetch_related(db_models.Prefetch(
+                    'inventory_import_changes', to_attr='upload_changes',
+                    queryset=changes.select_related('upload').order_by('-created_at', '-id')))
 
         # Admin only: for anyone else this would reveal which products a vendor supplies.
         vendor_id = self.request.query_params.get('vendor', '')

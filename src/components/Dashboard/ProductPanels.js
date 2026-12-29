@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
-import { InventoryHistoryModal, InventoryUploadModal } from './InventoryImport';
+import { InventoryHistoryModal, InventoryUploadModal, UploadChangeNote } from './InventoryImport';
 
 // The Products and Inventory pages, shared by the seller dashboard and the
 // admin store dashboard so both look and work the same.
@@ -172,13 +172,16 @@ export const useProductList = ({ enabled = true, sellerId = null } = {}) => {
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
   const [productStatusFilter, setProductStatusFilter] = useState('all');
   const [vendorFilter, setVendorFilter] = useState('all');
+  // 'all', or 'latest' = only products the latest inventory upload changed.
+  const [uploadFilter, setUploadFilter] = useState('all');
   const [selectedProductIds, setSelectedProductIds] = useState([]);
   const [productViewMode, setProductViewMode] = useState('list');
   const [showProductFilters, setShowProductFilters] = useState(false);
   const q = useDebounced(productSearch.trim());
 
-  const params = { ordering: '-id' };
+  const params = { ordering: '-id', with_upload_changes: 1 };
   if (q) params.q = q;
+  if (uploadFilter !== 'all') params.inventory_upload = uploadFilter;
   if (productCategoryFilter !== 'all') params.category = productCategoryFilter;
   if (productStatusFilter !== 'all') params.list_status = productStatusFilter;
   if (vendorFilter !== 'all') params.vendor = vendorFilter;
@@ -187,7 +190,7 @@ export const useProductList = ({ enabled = true, sellerId = null } = {}) => {
   return {
     ...server,
     productSearch, setProductSearch, productCategoryFilter, setProductCategoryFilter,
-    productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter,
+    productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter, uploadFilter, setUploadFilter,
     selectedProductIds, setSelectedProductIds, productViewMode, setProductViewMode,
     showProductFilters, setShowProductFilters,
     productCategories: server.stats?.categories || [],
@@ -263,7 +266,7 @@ export const ProductsPanel = ({
 }) => {
   const {
     productSearch, setProductSearch, productCategoryFilter, setProductCategoryFilter,
-    productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter,
+    productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter, uploadFilter, setUploadFilter,
     selectedProductIds, setSelectedProductIds, productViewMode, setProductViewMode,
     showProductFilters, setShowProductFilters, productCategories, filteredProducts, loading,
   } = list;
@@ -423,12 +426,21 @@ export const ProductsPanel = ({
                     <option value="inactive">Inactive</option>
                     <option value="rejected">Rejected</option>
                   </select>
-                  {(productCategoryFilter !== 'all' || productStatusFilter !== 'all' || productSearch) && (
+                  <select
+                    value={uploadFilter}
+                    onChange={(e) => setUploadFilter(e.target.value)}
+                    className="px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-gray-700 bg-slate-50 dark:bg-gray-900 text-[#0C2538] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/20"
+                  >
+                    <option value="all">All Products</option>
+                    <option value="latest">Changed by Last Inventory Upload</option>
+                  </select>
+                  {(productCategoryFilter !== 'all' || productStatusFilter !== 'all' || uploadFilter !== 'all' || productSearch) && (
                     <button
                       type="button"
                       onClick={() => {
                         setProductCategoryFilter('all');
                         setProductStatusFilter('all');
+                        setUploadFilter('all');
                         setProductSearch('');
                       }}
                       className="text-[11px] font-semibold text-[#F26B3A] hover:underline px-2"
@@ -504,6 +516,8 @@ export const ProductsPanel = ({
                             {p.stock} in stock
                           </span>
                         </div>
+                        {p.sku && <p className="text-[10.5px] text-slate-400 truncate mt-1">SKU {p.sku}</p>}
+                        <UploadChangeNote change={p.last_upload_change} />
                       </div>
                     </div>
                     <div className="px-3 py-2 border-t border-slate-100 dark:border-gray-700 flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
@@ -587,7 +601,13 @@ export const ProductsPanel = ({
                     </div>
                     <div className="min-w-0 flex-1 basis-[60%] sm:basis-0">
                       <p className="text-[13px] font-semibold text-[#0C2538] dark:text-white truncate">{p.name}</p>
-                      <p className="text-[11px] text-slate-400 truncate">{p.category}<span className="sm:hidden"> · {p.stock} in stock</span></p>
+                      <p className="text-[11px] text-slate-400 truncate">{p.category}{p.sku ? ` · SKU ${p.sku}` : ''}<span className="sm:hidden"> · {p.stock} in stock</span></p>
+                      {(p.hs_code || p.country_of_origin || p.stock_location || p.bin_name) && (
+                        <p className="text-[10.5px] text-slate-400 truncate">
+                          {[p.hs_code && `HS ${p.hs_code}`, p.country_of_origin && `Origin ${p.country_of_origin}`, p.stock_location, p.bin_name && `Bin ${p.bin_name}`].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                      <UploadChangeNote change={p.last_upload_change} />
                       {p.status === 'rejected' && p.rejection_reason && (
                         <p className="text-[11px] text-rose-500 mt-0.5">Reason: {p.rejection_reason}</p>
                       )}

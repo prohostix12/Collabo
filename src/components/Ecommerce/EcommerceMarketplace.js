@@ -28,6 +28,7 @@ import VendorManagement from '../Dashboard/VendorManagement';
 import ReferralPointsAdmin from '../Dashboard/ReferralPointsAdmin';
 import VariantManagerModal from '../Dashboard/VariantManagerModal';
 import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, downloadProductsExport } from '../Dashboard/ProductPanels';
+import { EMPTY_CODES, InventoryCodeFields, codesOf } from '../Dashboard/InventoryImport';
 import WeeklyBestDealsSection from './WeeklyBestDealsSection';
 import DiscoverySections from './DiscoverySections';
 import SponsoredProducts from '../Ads/SponsoredProducts';
@@ -1639,6 +1640,8 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [editProdDescription, setEditProdDescription] = useState('');
   const [editProdStock, setEditProdStock] = useState('10');
   const [editProdShippingCharge, setEditProdShippingCharge] = useState('49');
+  // SKU, HS code, origin, location and bin of the product open in the form (new or edited).
+  const [prodCodes, setProdCodes] = useState(EMPTY_CODES);
   const [editProdDelivery, setEditProdDelivery] = useState('Free delivery by Tomorrow');
   const [editProdVendor, setEditProdVendor] = useState('');
   // '' = follow the vendor, 'true' = CollaboKart, 'false' = real seller
@@ -1984,6 +1987,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     setEditProdDescription(p.description || '');
     setEditProdStock(p.stock ?? '10');
     setEditProdShippingCharge(p.product_shipping_charge ?? '0');
+    setProdCodes(codesOf(p));
     setEditProdDelivery(p.delivery || 'Free delivery by Tomorrow');
     setEditProdCommissionRate(p.commission_rate ?? '10');
     setEditProdLinkDiscount(p.link_discount_percent ?? '0');
@@ -2678,6 +2682,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     setNewProdDescription('');
     setNewProdStock('10');
     setNewProdShippingCharge('49');
+    setProdCodes(EMPTY_CODES);
     setNewProdDelivery('Free delivery by Tomorrow');
     setNewProdVendor('');
     setNewProdReturnPolicy('');
@@ -2762,6 +2767,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
           images: editProdImages,
           stock: Number(editProdStock),
           product_shipping_charge: Number(editProdShippingCharge) || 0,
+          ...prodCodes,
           delivery: editProdDelivery,
           commission_rate: Number(editProdCommissionRate),
           link_discount_percent: Number(editProdLinkDiscount),
@@ -2791,6 +2797,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
           images: newProdImages,
           stock: Number(newProdStock),
           product_shipping_charge: Number(newProdShippingCharge) || 0,
+          ...prodCodes,
           delivery: newProdDelivery || 'Free delivery by Tomorrow',
           vendor: newProdVendor || null,
           sell_as_collabo: newProdSellAs === '' ? null : newProdSellAs === 'true',
@@ -8198,6 +8205,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                               <input type="number" min="0" aria-label="Stock" {...field(editProdStock, setEditProdStock, newProdStock, setNewProdStock)} className={inputClass} />
                               {editingProduct?.has_variants && <p className="text-[10px] text-gray-400 mt-1">Set per variant below</p>}
                             </div>
+                            <InventoryCodeFields value={prodCodes} onChange={setProdCodes} inputClass={inputClass} labelClass={labelClass} />
                             <div>
                               <label className={labelClass}>Shipping Charge (₹)</label>
                               <input type="number" min="0" step="any" placeholder="0 = free" aria-label="Shipping charge" {...field(editProdShippingCharge, setEditProdShippingCharge, newProdShippingCharge, setNewProdShippingCharge)} className={inputClass} />

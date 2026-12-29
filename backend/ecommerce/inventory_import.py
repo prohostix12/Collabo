@@ -224,13 +224,22 @@ class _Lookups:
         return {'status': 'not_found', 'message': 'No product with this SKU or name. Upload it in the product bulk upload first.'}
 
     def _product_or_variant(self, p, row, matched_by):
+        target = None
         if not p.n_variants:
-            return {'kind': 'product', 'obj': p, 'matched_by': matched_by, 'name': p.name}
-        wanted = _options(row)
-        if wanted:
-            for v in self.variants_of.get(p.id, []):
+            target = {'kind': 'product', 'obj': p, 'matched_by': matched_by, 'name': p.name}
+        else:
+            wanted = _options(row)
+            for v in (self.variants_of.get(p.id, []) if wanted else []):
                 if {str(x).strip().lower() for x in (v.attributes or {}).values()} == wanted:
-                    return {'kind': 'variant', 'obj': v, 'matched_by': matched_by, 'name': p.name}
+                    target = {'kind': 'variant', 'obj': v, 'matched_by': matched_by, 'name': p.name}
+                    break
+        if target:
+            # Products can share a name (e.g. "Floor Mat" No.3 and No.4). A name match must
+            # never give a product that already has its own SKU another line's SKU.
+            sku, own = _cell(row, *SKU_COLUMNS), target['obj'].sku
+            if matched_by == 'title' and sku and own and own.lower() != sku.lower():
+                return {'status': 'not_found', 'message': f'No product has this SKU. Product #{p.id} has the same name but its own SKU ({own}), so it was left alone.'}
+            return target
         return {'status': 'skipped', 'message': 'This product has variants and no variant matches this line. Use the variant SKU.'}
 
 
@@ -252,7 +261,8 @@ def _diff(row, obj):
     return changes, ''
 
 
-def _plan(lk, line, row):
+def _plan(lk, line, row, seen):
+    """seen maps (kind, id) to the line that already matched it in this file."""
     m = lk.match(row)
     base = {'row_number': line, 'source_file': _cell(row, 'Source File')[:120], 'sku': _cell(row, *SKU_COLUMNS)[:64],
             'product_name': (m.get('name') or _cell(row, *TITLE_COLUMNS))[:255], 'matched_by': m.get('matched_by', '')}
@@ -260,6 +270,11 @@ def _plan(lk, line, row):
         return {**base, 'status': m['status'], 'message': m['message'], 'changes': {}}
     obj = m['obj']
     base.update(kind=m['kind'], id=obj.id, product_id=obj.product_id if m['kind'] == 'variant' else obj.id)
+    key = (m['kind'], obj.id)
+    if key in seen:
+        return {**base, 'status': 'skipped', 'changes': {},
+                'message': f'Line {seen[key]} of this file already matched this product; only the first line is used.'}
+    seen[key] = line
     changes, problem = _diff(row, obj)
     if problem:
         return {**base, 'status': 'skipped', 'message': problem, 'changes': {}}
@@ -299,8 +314,18 @@ def _set_spec_sku(specs, sku):
     return specs + [{'name': 'SKU', 'value': sku}]
 
 
+def _seen_in(imp):
+    """Products earlier batches of this upload already matched."""
+    seen = {}
+    for line, pid, vid in InventoryImportChange.objects.filter(upload=imp, product__isnull=False).values_list(
+            'row_number', 'product_id', 'variant_id'):
+        seen[('variant', vid) if vid else ('product', pid)] = line
+    return seen
+
+
 def _apply(user, imp, lk, batch):
-    plans = [_plan(lk, line, row) for line, row in batch]
+    seen = _seen_in(imp)
+    plans = [_plan(lk, line, row, seen) for line, row in batch]
     product_ids = [p['id'] for p in plans if p.get('kind') == 'product' and p['status'] == 'updated']
     variant_ids = [p['id'] for p in plans if p.get('kind') == 'variant' and p['status'] == 'updated']
     rows_by_line = {line: row for line, row in batch}
@@ -401,11 +426,11 @@ def import_inventory(request):
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         if not rows:
             return Response({'error': 'The file has no inventory lines.'}, status=status.HTTP_400_BAD_REQUEST)
-        plans = []
+        plans, seen = [], {}
         for i in range(0, len(rows), 2000):
             chunk = rows[i:i + 2000]
             lk = _Lookups(user, chunk)  # once per chunk, not once per line
-            plans.extend(_plan(lk, line, row) for line, row in chunk)
+            plans.extend(_plan(lk, line, row, seen) for line, row in chunk)
         counts, fields = _counts(plans)
         return Response({
             'dry_run': True, 'file_name': f.name, 'total_rows': len(rows), **counts,

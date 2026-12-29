@@ -140,15 +140,16 @@ class InventoryImportTests(TestCase):
         shirt = Product.objects.create(seller=self.seller, name='Shirt', category='Toys', price=100, description='d')
         v = ProductVariant.objects.create(product=shirt, attributes={'Size': 'M'}, price=100, stock=1, sku='shirt_m')
         ProductVariant.objects.create(product=shirt, attributes={'Size': 'L'}, price=100, stock=1, sku='shirt_l')
-        rows = [line('Shirt', 'shirt_m', '30', option='M'), line('Shirt', 'shirt_new_l', '7', option='L'),
-                line('Shirt', '', '5')]
+        rows = [line('Shirt', 'shirt_m', '30', option='M'), line('Shirt', '', '7', option='L'),
+                line('Shirt', '', '5'),  # no option: which variant is meant is unknown
+                line('Shirt', 'shirt_new_l', '3', option='L')]  # a name match never replaces a variant's own SKU
         res = self.preview(self.seller, rows)
-        self.assertEqual((res.data['updated'], res.data['skipped']), (2, 1))
+        self.assertEqual((res.data['updated'], res.data['skipped'], res.data['not_found']), (2, 1, 1))
         self.apply_all(res.data)
         v.refresh_from_db()
         shirt.refresh_from_db()
         self.assertEqual(v.stock, 30)
-        self.assertEqual(ProductVariant.objects.get(attributes={'Size': 'L'}).sku, 'shirt_new_l')
+        self.assertEqual(ProductVariant.objects.get(attributes={'Size': 'L'}).sku, 'shirt_l')
         self.assertEqual(shirt.stock, 37)
         self.assertEqual(InventoryMovement.objects.get(variant=v).change, 29)
 
@@ -174,3 +175,33 @@ class InventoryImportTests(TestCase):
         migration.copy_sku_from_specifications(django_apps, None)
         self.bear.refresh_from_db()
         self.assertEqual(self.bear.sku, 'bear_old')
+
+    def test_products_list_shows_and_filters_upload_changes(self):
+        self.apply_all(self.preview(self.admin, self.file_rows()).data)
+        self.client.force_authenticate(self.seller)
+        res = self.client.get('/api/ecommerce/products/', {'seller': self.seller.id, 'with_upload_changes': 1,
+                                                          'inventory_upload': 'latest', 'page_size': 50})
+        rows = {p['id']: p for p in res.data['results']}
+        self.assertEqual(set(rows), {self.rose.id, self.bear.id})
+        rose = rows[self.rose.id]
+        self.assertEqual((rose['stock'], rose['sku'], rose['hs_code']), (239, 'rose_1pc', '67021000'))
+        self.assertEqual(rose['last_upload_change']['changes']['stock'], {'old': 5, 'new': 239, 'column': 'Available (not editable)'})
+        # Searching by SKU finds the product; buyers never get upload details.
+        res = self.client.get('/api/ecommerce/products/', {'seller': self.seller.id, 'q': 'bear_new'})
+        self.assertEqual([p['id'] for p in res.data['results']], [self.bear.id])
+        self.client.force_authenticate(None)
+        res = self.client.get('/api/ecommerce/products/', {'with_upload_changes': 1, 'inventory_upload': 'latest'})
+        self.assertTrue(all(p['last_upload_change'] is None for p in res.data['results']))
+
+    def test_same_name_never_takes_another_lines_sku(self):
+        # Two different mats share a name; only No.4 is on the site.
+        mat = Product.objects.create(seller=self.seller, name='Floor Mat', category='Toys', price=1, description='d',
+                                     stock=10, sku='mat_no4')
+        rows = [line('Floor Mat', 'mat_no3', '5'), line('Floor Mat', 'mat_no4', '7'), line('Floor Mat', 'mat_no4', '9')]
+        res = self.preview(self.seller, rows)
+        by_sku = [(i['sku'], i['status']) for i in res.data['items']]
+        self.assertEqual(by_sku, [('mat_no3', 'not_found'), ('mat_no4', 'updated'), ('mat_no4', 'skipped')])
+        self.apply_all(res.data, limit=1)  # one line per batch: the repeat is caught across batches too
+        mat.refresh_from_db()
+        self.assertEqual((mat.sku, mat.stock), ('mat_no4', 7))
+        self.assertEqual(InventoryImportChange.objects.filter(product=mat, status='updated').count(), 1)

@@ -18,6 +18,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import StoreBuilder from './StoreBuilder';
 import VariantManagerModal from './VariantManagerModal';
 import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, downloadProductsExport } from './ProductPanels';
+import { EMPTY_CODES, InventoryCodeFields, codesOf } from './InventoryImport';
 import { CategoryOptions } from '../Ecommerce/categoryTree';
 import { importInBatches } from '../../services/bulkImport';
 import ColorSwatchPicker from './ColorSwatchPicker';
@@ -34,6 +35,7 @@ const emptyForm = {
   description: '',
   delivery: 'Free delivery by Tomorrow',
   shipping_charge: '0',
+  ...EMPTY_CODES,
   seller_info: '',
   highlights: '',
   offers: '',
@@ -1161,6 +1163,7 @@ const SellerDashboard = () => {
       description: product.description || '',
       delivery: product.delivery || 'Free delivery by Tomorrow',
       shipping_charge: String(product.product_shipping_charge ?? '0'),
+      ...codesOf(product),
       seller_info: product.seller_info || '',
       highlights: (product.highlights || []).join('\n'),
       offers: (product.offers || []).join('\n'),
@@ -1307,6 +1310,7 @@ const SellerDashboard = () => {
         description: form.description.trim(),
         delivery: form.delivery.trim() || 'Free delivery by Tomorrow',
         product_shipping_charge: Number(form.shipping_charge) || 0,
+        ...Object.fromEntries(Object.keys(EMPTY_CODES).map(k => [k, (form[k] || '').trim()])),
         seller_info: form.seller_info.trim(),
         highlights: form.highlights.split('\n').map(s => s.trim()).filter(Boolean),
         offers: form.offers.split('\n').map(s => s.trim()).filter(Boolean),
@@ -3840,6 +3844,8 @@ const SellerDashboard = () => {
                           placeholder="0 = free"
                           className="w-full mt-1 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-900 focus:outline-none focus:ring-1 focus:ring-orange-400" />
                       </div>
+                      <InventoryCodeFields value={form} onChange={setForm} inputClass="w-full mt-1 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-900 focus:outline-none focus:ring-1 focus:ring-orange-400"
+                        labelClass="text-[11px] font-semibold text-gray-500 uppercase tracking-wide" />
                     </div>
                     <div>
                       <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-0.5"><Truck className="w-3 h-3" /> Delivery Estimate</label>
