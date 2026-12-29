@@ -1338,3 +1338,70 @@ select optgroup {
   background-color: #111827;
   color: #ffffff;
 }
+
+
+/* ------------------------------------------------------------------
+   Standard search box style, for every search field in the app: any
+   input of type="search", whose placeholder says "search", or with the
+   search-input class. Each box keeps its own size and padding (they
+   leave room for the icon); border, corners, colours, placeholder and
+   focus ring match the dropdowns. !important because many boxes still
+   carry their own one-off colours and focus rings.
+   ------------------------------------------------------------------ */
+input[type="search"],
+input[placeholder*="earch"],
+input.search-input {
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 0.75rem !important;
+  background-color: #f8fafc !important;
+  color: #0c2538 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease !important;
+  transform: none !important;
+}
+.dark input[type="search"],
+.dark input[placeholder*="earch"],
+.dark input.search-input {
+  border-color: #374151 !important;
+  background-color: #111827 !important;
+  color: #ffffff !important;
+}
+input[type="search"]::placeholder,
+input[placeholder*="earch"]::placeholder,
+input.search-input::placeholder {
+  color: #94a3b8 !important;
+  opacity: 1;
+}
+input[type="search"]:hover,
+input[placeholder*="earch"]:hover,
+input.search-input:hover {
+  border-color: #cbd5e1 !important;
+}
+.dark input[type="search"]:hover,
+.dark input[placeholder*="earch"]:hover,
+.dark input.search-input:hover {
+  border-color: #4b5563 !important;
+}
+input[type="search"]:focus,
+input[placeholder*="earch"]:focus,
+input.search-input:focus {
+  border-color: #1b6b6b !important;
+  background-color: #ffffff !important;
+  box-shadow: 0 0 0 3px rgba(27, 107, 107, 0.18) !important;
+}
+.dark input[type="search"]:focus,
+.dark input[placeholder*="earch"]:focus,
+.dark input.search-input:focus {
+  background-color: #111827 !important;
+}
+/* The browser's own clear (x) button: several boxes have their own. */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+/* The magnifier icon next to a search box: one colour everywhere. */
+:has(> input[type="search"], > input[placeholder*="earch"], > input.search-input) > svg {
+  color: #94a3b8 !important;
+}

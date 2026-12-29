@@ -8611,7 +8611,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Search</span>
                           <span className="relative block">
                             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                            <input value={orderSearch} onChange={pick(setOrderSearch)} placeholder={isAdminView ? "Order ID, customer, phone, product, vendor..." : "Order ID, customer, phone, product..."} className={`${inputCls} pl-9`} />
+                            <input value={orderSearch} onChange={pick(setOrderSearch)} placeholder={isAdminView ? "Order ID, customer, phone, product, vendor..." : "Order ID, customer, phone, product..."} type="search" className={`${inputCls} search-input pl-9`} />
                           </span>
                         </label>
                         <label className="space-y-1">
