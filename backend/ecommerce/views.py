@@ -35,7 +35,7 @@ from accounts.rbac import (
     require_rbac_permission,
     user_has_any_permission,
 )
-from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog
+from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog, InventoryImportChange
 from django.http import FileResponse
 from .branding import collabo_q, is_catalog_admin
 from .shipping import cart_delivery_charge
@@ -254,7 +254,7 @@ def _apply_list_filters(queryset, params):
     """Filters behind the dashboard Products/Inventory pages and the storefront listing."""
     q = (params.get('q') or '').strip()
     if q:
-        match = Q(name__icontains=q) | Q(category__icontains=q)
+        match = Q(name__icontains=q) | Q(category__icontains=q) | Q(sku__icontains=q)
         if q.isdigit():
             match |= Q(pk=int(q))
         queryset = queryset.filter(match)
@@ -309,7 +309,7 @@ class ProductViewSet(viewsets.ModelViewSet):
     queryset = Product.objects.select_related('seller', 'seller__seller_profile', 'vendor').all()
     serializer_class = ProductSerializer
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    search_fields = ['name', 'brand', 'description', 'category']
+    search_fields = ['name', 'brand', 'description', 'category', 'sku']
     ordering_fields = ['id', 'name', 'price', 'rating', 'stock', 'created_at', 'purchase_count_annotated',
                        'effective_price', 'stock_value']
     # A fixed order keeps paging stable: without it, a product can show on two pages or none.
@@ -397,6 +397,21 @@ class ProductViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(status='approved', is_active=True)
 
         queryset = _apply_list_filters(queryset, self.request.query_params)
+
+        # Dashboard only: the inventory uploads that changed these products.
+        if is_admin or is_own_listings:
+            params = self.request.query_params
+            changes = InventoryImportChange.objects.filter(status='updated')
+            upload = params.get('inventory_upload', '')
+            if upload == 'latest':
+                scope = changes.filter(product__seller_id=seller_id) if seller_id else changes
+                upload = str(scope.order_by('-upload_id').values_list('upload_id', flat=True).first() or 0)
+            if upload.isdigit():
+                queryset = queryset.filter(pk__in=changes.filter(upload_id=int(upload)).values('product_id'))
+            if params.get('with_upload_changes'):
+                queryset = queryset.prefetch_related(db_models.Prefetch(
+                    'inventory_import_changes', to_attr='upload_changes',
+                    queryset=changes.select_related('upload').order_by('-created_at', '-id')))
 
         # Admin only: for anyone else this would reveal which products a vendor supplies.
         vendor_id = self.request.query_params.get('vendor', '')
@@ -609,19 +624,21 @@ class ProductViewSet(viewsets.ModelViewSet):
         if _dashboard_products(request) is None:
             return Response({'error': 'Not allowed'}, status=status.HTTP_403_FORBIDDEN)
         qs = self.filter_queryset(self.get_queryset()).prefetch_related(None)
-        rows = qs.values_list('id', 'name', 'category', 'price', 'discount_price', 'stock', 'status', 'is_active')
+        rows = qs.values_list('id', 'name', 'category', 'price', 'discount_price', 'stock', 'status', 'is_active',
+                              'sku', 'hs_code', 'country_of_origin', 'stock_location', 'bin_name')
         out = io.StringIO()
         writer = csv.writer(out)
         if request.query_params.get('kind') == 'inventory':
-            writer.writerow(['ID', 'Product Name', 'Category', 'Sell Price', 'Stock', 'Stock Value', 'Stock Health'])
-            for pid, name, cat, price, sale, stock, _st, _active in rows.iterator():
+            writer.writerow(['ID', 'Product Name', 'SKU', 'Category', 'Sell Price', 'Stock', 'Stock Value', 'Stock Health',
+                             'HS Code', 'Country of Origin', 'Location', 'Bin'])
+            for pid, name, cat, price, sale, stock, _st, _active, sku, hs, coo, loc, bin_ in rows.iterator():
                 unit = sale if sale is not None else price
                 health = 'Out of Stock' if stock <= 0 else 'Low Stock' if stock < 10 else 'In Stock'
-                writer.writerow([pid, name, cat, unit, stock, f'{unit * stock:.2f}', health])
+                writer.writerow([pid, name, sku, cat, unit, stock, f'{unit * stock:.2f}', health, hs, coo, loc, bin_])
             filename = f'collabo-inventory-{timezone.localdate()}.csv'
         else:
             writer.writerow(['ID', 'Name', 'Category', 'Price', 'Sell Price', 'Stock', 'Status'])
-            for pid, name, cat, price, sale, stock, st, active in rows.iterator():
+            for pid, name, cat, price, sale, stock, st, active, *_codes in rows.iterator():
                 writer.writerow([pid, name, cat, price, sale if sale is not None else price, stock, _listing_label(st, active, stock)])
             filename = f'collabo-products-{timezone.localdate()}.csv'
         resp = HttpResponse(('\ufeff' + out.getvalue()).encode('utf-8'), content_type='text/csv; charset=utf-8')
@@ -4114,6 +4131,8 @@ def import_shopify_csv(request):
                         price=spec['price'], discount_price=spec['discount_price'], description=spec['description'],
                         stock=spec['stock'], delivery=spec['delivery'], image=spec['image'], images=spec['images'],
                         specifications=spec['specs'], highlights=spec['highlights'],
+                        sku=next((str(s.get('value', ''))[:64] for s in spec['specs']
+                                  if isinstance(s, dict) and str(s.get('name', '')).strip().lower() == 'sku'), ''),
                         return_policy=spec['return_policy'], product_shipping_charge=spec['ship_charge'],
                         offers=spec.get('offers') or [], seller_info=spec.get('seller_info') or '',
                         qa_section=spec.get('qa') or [],

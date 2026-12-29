@@ -142,7 +142,8 @@ class ProductVariantSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'product', 'sku', 'attributes', 'hex_code', 'regular_price', 'price', 'discount_percent',
             'stock', 'is_active', 'image', 'display_image', 'gallery_images', 'low_stock_threshold',
-            'is_in_stock', 'is_low_stock', 'created_at', 'updated_at',
+            'is_in_stock', 'is_low_stock', 'hs_code', 'country_of_origin', 'stock_location', 'bin_name',
+            'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -220,6 +221,8 @@ class ProductSerializer(serializers.ModelSerializer):
     seller_store_name = serializers.SerializerMethodField()
     variants = ProductVariantSerializer(many=True, read_only=True)
     has_variants = serializers.ReadOnlyField()
+    # Filled only on dashboard lists that ask for it (?with_upload_changes=1).
+    last_upload_change = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -227,10 +230,11 @@ class ProductSerializer(serializers.ModelSerializer):
             'id', 'seller', 'seller_username', 'status', 'rejection_reason', 'is_active', 'name', 'category', 'brand',
             'vendor', 'vendor_details', 'sell_as_collabo', 'return_policy',
             'price', 'discount_price', 'discount_percent', 'rating', 'reviews_count', 'purchase_count',
-            'image', 'images', 'colors', 'description', 'stock', 'delivery', 'specifications', 'attributes',
+            'image', 'images', 'colors', 'description', 'stock', 'sku', 'hs_code', 'country_of_origin',
+            'stock_location', 'bin_name', 'delivery', 'specifications', 'attributes',
             'highlights', 'offers', 'seller_info', 'qa_section', 'seller_store_slug', 'seller_store_name',
             'product_shipping_charge', 'commission_rate', 'link_discount_percent', 'created_at', 'updated_at',
-            'variants', 'has_variants',
+            'variants', 'has_variants', 'last_upload_change',
         ]
         # status/rejection_reason are admin-controlled only — set via the approve/reject
         # actions on ProductViewSet, never directly through create/update payloads.
@@ -242,6 +246,13 @@ class ProductSerializer(serializers.ModelSerializer):
         if 'sell_as_collabo' in attrs and not is_catalog_admin(getattr(request, 'user', None)):
             attrs.pop('sell_as_collabo')
         return super().validate(attrs)
+
+    def get_last_upload_change(self, obj):
+        changes = getattr(obj, 'upload_changes', None)
+        if not changes:
+            return None
+        c = changes[0]
+        return {'upload': c.upload_id, 'file_name': c.upload.file_name, 'date': c.created_at, 'changes': c.changes}
 
     def get_purchase_count(self, obj):
         """Units actually bought: all non-cancelled, non-returned order lines."""

@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowDownCircle, ArrowUpCircle, Boxes, CheckCircle2, Download, Eye, EyeOff, Film,
-  Layers, LayoutGrid, List, Package, Pencil, Search, SlidersHorizontal, Trash2, X, XCircle,
+  History, Layers, LayoutGrid, List, Package, Pencil, Search, SlidersHorizontal, Trash2, Upload, X, XCircle,
 } from 'lucide-react';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
+import { InventoryHistoryModal, InventoryUploadModal, UploadChangeNote } from './InventoryImport';
 
 // The Products and Inventory pages, shared by the seller dashboard and the
 // admin store dashboard so both look and work the same.
@@ -171,13 +172,16 @@ export const useProductList = ({ enabled = true, sellerId = null } = {}) => {
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
   const [productStatusFilter, setProductStatusFilter] = useState('all');
   const [vendorFilter, setVendorFilter] = useState('all');
+  // 'all', or 'latest' = only products the latest inventory upload changed.
+  const [uploadFilter, setUploadFilter] = useState('all');
   const [selectedProductIds, setSelectedProductIds] = useState([]);
   const [productViewMode, setProductViewMode] = useState('list');
   const [showProductFilters, setShowProductFilters] = useState(false);
   const q = useDebounced(productSearch.trim());
 
-  const params = { ordering: '-id' };
+  const params = { ordering: '-id', with_upload_changes: 1 };
   if (q) params.q = q;
+  if (uploadFilter !== 'all') params.inventory_upload = uploadFilter;
   if (productCategoryFilter !== 'all') params.category = productCategoryFilter;
   if (productStatusFilter !== 'all') params.list_status = productStatusFilter;
   if (vendorFilter !== 'all') params.vendor = vendorFilter;
@@ -186,7 +190,7 @@ export const useProductList = ({ enabled = true, sellerId = null } = {}) => {
   return {
     ...server,
     productSearch, setProductSearch, productCategoryFilter, setProductCategoryFilter,
-    productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter,
+    productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter, uploadFilter, setUploadFilter,
     selectedProductIds, setSelectedProductIds, productViewMode, setProductViewMode,
     showProductFilters, setShowProductFilters,
     productCategories: server.stats?.categories || [],
@@ -262,7 +266,7 @@ export const ProductsPanel = ({
 }) => {
   const {
     productSearch, setProductSearch, productCategoryFilter, setProductCategoryFilter,
-    productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter,
+    productStatusFilter, setProductStatusFilter, vendorFilter, setVendorFilter, uploadFilter, setUploadFilter,
     selectedProductIds, setSelectedProductIds, productViewMode, setProductViewMode,
     showProductFilters, setShowProductFilters, productCategories, filteredProducts, loading,
   } = list;
@@ -422,12 +426,21 @@ export const ProductsPanel = ({
                     <option value="inactive">Inactive</option>
                     <option value="rejected">Rejected</option>
                   </select>
-                  {(productCategoryFilter !== 'all' || productStatusFilter !== 'all' || productSearch) && (
+                  <select
+                    value={uploadFilter}
+                    onChange={(e) => setUploadFilter(e.target.value)}
+                    className="px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-gray-700 bg-slate-50 dark:bg-gray-900 text-[#0C2538] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1B6B6B]/20"
+                  >
+                    <option value="all">All Products</option>
+                    <option value="latest">Changed by Last Inventory Upload</option>
+                  </select>
+                  {(productCategoryFilter !== 'all' || productStatusFilter !== 'all' || uploadFilter !== 'all' || productSearch) && (
                     <button
                       type="button"
                       onClick={() => {
                         setProductCategoryFilter('all');
                         setProductStatusFilter('all');
+                        setUploadFilter('all');
                         setProductSearch('');
                       }}
                       className="text-[11px] font-semibold text-[#F26B3A] hover:underline px-2"
@@ -503,6 +516,8 @@ export const ProductsPanel = ({
                             {p.stock} in stock
                           </span>
                         </div>
+                        {p.sku && <p className="text-[10.5px] text-slate-400 truncate mt-1">SKU {p.sku}</p>}
+                        <UploadChangeNote change={p.last_upload_change} />
                       </div>
                     </div>
                     <div className="px-3 py-2 border-t border-slate-100 dark:border-gray-700 flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
@@ -586,7 +601,13 @@ export const ProductsPanel = ({
                     </div>
                     <div className="min-w-0 flex-1 basis-[60%] sm:basis-0">
                       <p className="text-[13px] font-semibold text-[#0C2538] dark:text-white truncate">{p.name}</p>
-                      <p className="text-[11px] text-slate-400 truncate">{p.category}<span className="sm:hidden"> · {p.stock} in stock</span></p>
+                      <p className="text-[11px] text-slate-400 truncate">{p.category}{p.sku ? ` · SKU ${p.sku}` : ''}<span className="sm:hidden"> · {p.stock} in stock</span></p>
+                      {(p.hs_code || p.country_of_origin || p.stock_location || p.bin_name) && (
+                        <p className="text-[10.5px] text-slate-400 truncate">
+                          {[p.hs_code && `HS ${p.hs_code}`, p.country_of_origin && `Origin ${p.country_of_origin}`, p.stock_location, p.bin_name && `Bin ${p.bin_name}`].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                      <UploadChangeNote change={p.last_upload_change} />
                       {p.status === 'rejected' && p.rejection_reason && (
                         <p className="text-[11px] text-rose-500 mt-0.5">Reason: {p.rejection_reason}</p>
                       )}
@@ -708,8 +729,9 @@ export const ProductsPanel = ({
 };
 
 // onStockChanged receives the updated product. onManageVariants is optional: when given,
-// products with variants are restocked there instead of at product level.
-export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }) => {
+// products with variants are restocked there instead of at product level. onInventoryUploaded
+// runs after an inventory file changed many products at once, so other product lists reload.
+export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants, onInventoryUploaded }) => {
   const {
     inventorySearch, setInventorySearch, inventoryStockFilter, setInventoryStockFilter,
     inventoryCategoryFilter, setInventoryCategoryFilter, inventorySort, setInventorySort,
@@ -720,6 +742,9 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }
   const [stockQty, setStockQty] = useState('1');
   const [stockExact, setStockExact] = useState('');
   const [stockSubmitting, setStockSubmitting] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  // null = closed, true = latest upload, a number = that upload.
+  const [historyFor, setHistoryFor] = useState(null);
 
   const openStockPopover = (product) => {
     setStockProductId(product.id);
@@ -880,6 +905,22 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }
                     >
                       <Download className="w-3.5 h-3.5" /> Export CSV
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setUploadOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1B6B6B] text-white hover:bg-[#155656] text-xs font-bold transition-colors"
+                    >
+                      <Upload className="w-3.5 h-3.5" /> Upload Inventory
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setHistoryFor(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 text-[#0C2538] dark:text-gray-200 hover:bg-slate-200/80 dark:hover:bg-gray-600 text-xs font-bold transition-colors"
+                    >
+                      <History className="w-3.5 h-3.5" /> Upload History
+                    </button>
                   </div>
 
                   {/* Right segmented stock health filter */}
@@ -965,7 +1006,7 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }
                           </div>
                           <div className="min-w-0">
                             <p className="text-[13px] font-semibold text-[#0C2538] dark:text-white truncate">{p.name}</p>
-                            <p className="text-[11px] text-slate-400 truncate">{p.category} · #{p.id}</p>
+                            <p className="text-[11px] text-slate-400 truncate">{p.category} · #{p.id}{p.sku ? ` · SKU ${p.sku}` : ''}</p>
                           </div>
                         </div>
 
@@ -1190,6 +1231,20 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants }
             </div>
           );
         })()}
+
+      {uploadOpen && (
+        <InventoryUploadModal
+          onClose={() => setUploadOpen(false)}
+          onDone={() => { list.reload(); onInventoryUploaded?.(); }}
+          onShowHistory={(id) => { setUploadOpen(false); setHistoryFor(typeof id === 'number' ? id : true); }}
+        />
+      )}
+      {historyFor !== null && (
+        <InventoryHistoryModal
+          initialImportId={typeof historyFor === 'number' ? historyFor : null}
+          onClose={() => setHistoryFor(null)}
+        />
+      )}
     </>
   );
 };

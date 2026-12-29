@@ -116,7 +116,7 @@ class ProductListTests(TestCase):
         self.assertEqual(sorted(r[1] for r in rows[1:]), ['Live kite', 'Low ball', 'Other pan'])
         res = self.client.get('/api/ecommerce/products/export/', {'kind': 'inventory', 'stock_level': 'out_of_stock'})
         rows = list(csv.reader(io.StringIO(res.content.decode('utf-8-sig'))))
-        self.assertEqual(rows[1][1:], ['Out yoyo', 'Kitchen', '100.00', '0', '0.00', 'Out of Stock'])
+        self.assertEqual(rows[1][1:], ['Out yoyo', '', 'Kitchen', '100.00', '0', '0.00', 'Out of Stock', '', '', '', ''])
         self.client.force_authenticate(self.other)
         self.assertEqual(self.client.get('/api/ecommerce/products/export/', {'seller': self.seller.id}).status_code, 403)
 

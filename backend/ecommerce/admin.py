@@ -11,7 +11,7 @@ class CustomerReviewAdmin(admin.ModelAdmin):
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     list_display = ('name', 'category', 'brand', 'price', 'seller')
-    search_fields = ('name', 'category', 'brand')
+    search_fields = ('name', 'category', 'brand', 'sku')
     list_filter = ('category', 'brand')
 
 @admin.register(ProductReview)
@@ -72,3 +72,31 @@ class ReferralPointEntryAdmin(admin.ModelAdmin):
     list_filter = ('status', 'kind', 'flagged', 'round')
     search_fields = ('earner__username', 'earner__email', 'buyer__username', 'order__order_id')
     readonly_fields = [f.name for f in ReferralPointEntry._meta.fields]
+
+
+from .models import InventoryImport, InventoryImportChange
+
+
+class _ReadOnlyAdmin(admin.ModelAdmin):
+    """Upload records are evidence: they can be read and filtered, never edited."""
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(InventoryImport)
+class InventoryImportAdmin(_ReadOnlyAdmin):
+    list_display = ('id', 'file_name', 'uploaded_by', 'status', 'total_rows', 'updated_count', 'unchanged_count',
+                    'not_found_count', 'skipped_count', 'created_at', 'finished_at')
+    list_filter = ('status', 'created_at')
+    search_fields = ('file_name', 'uploaded_by__username')
+
+
+@admin.register(InventoryImportChange)
+class InventoryImportChangeAdmin(_ReadOnlyAdmin):
+    list_display = ('upload', 'row_number', 'product_name', 'sku', 'matched_by', 'status', 'changes', 'created_at')
+    list_filter = ('status', 'matched_by', 'upload')
+    search_fields = ('product_name', 'sku')
+    raw_id_fields = ('product', 'variant', 'upload')
