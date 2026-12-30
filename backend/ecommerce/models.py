@@ -349,6 +349,7 @@ class InventoryImport(models.Model):
     file_name = models.CharField(max_length=255, blank=True, default='')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='running')
     stock_column = models.CharField(max_length=40, blank=True, default='', help_text="File column the new stock was read from")
+    file_columns = models.JSONField(default=list, blank=True, help_text="The file's column names, in file order")
     total_rows = models.PositiveIntegerField(default=0)
     updated_count = models.PositiveIntegerField(default=0)
     unchanged_count = models.PositiveIntegerField(default=0)
@@ -384,6 +385,8 @@ class InventoryImportChange(models.Model):
     status = models.CharField(max_length=12, choices=STATUS_CHOICES)
     changes = models.JSONField(default=dict, blank=True, help_text="{field: {'old': ..., 'new': ...}} for changed fields only")
     message = models.CharField(max_length=255, blank=True, default='')
+    row_data = models.JSONField(default=dict, blank=True,
+                                help_text="The whole line as it was in the file, kept for lines that found no product")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

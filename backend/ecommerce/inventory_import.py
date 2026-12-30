@@ -12,7 +12,9 @@ How a line finds its product (only among products the uploader may manage):
 A line matching more than one product is skipped rather than guessed.
 
 Every line, including the ones that found nothing, is saved as an
-InventoryImportChange with the old and new value of each changed field. Stock changes
+InventoryImportChange with the old and new value of each changed field. A line that
+found no product also keeps its whole row from the file, so the products missing from
+the catalog can be downloaded (from the preview, or later from the upload history). Stock changes
 also go into InventoryMovement like any other stock change. Admins see every upload;
 a seller sees their own.
 """
@@ -107,7 +109,7 @@ def _upload_path(user, upload_id):
     return os.path.join(IMPORT_DIR, f'inv-{user.id}-{upload_id}.json')
 
 
-def _store(user, file_name, rows):
+def _store(user, file_name, rows, columns=(), whole=None):
     os.makedirs(IMPORT_DIR, exist_ok=True)
     cutoff = time.time() - 24 * 3600
     for name in os.listdir(IMPORT_DIR):
@@ -119,24 +121,36 @@ def _store(user, file_name, rows):
             pass
     upload_id = uuid.uuid4().hex
     with open(_upload_path(user, upload_id), 'w', encoding='utf-8') as f:
-        json.dump({'file_name': file_name, 'rows': rows}, f)
+        json.dump({'file_name': file_name, 'rows': rows, 'columns': list(columns), 'whole': whole or {}}, f)
     return upload_id
 
 
+def _load(user, upload_id):
+    """The stored preview of one file, or None when it has expired."""
+    path = _upload_path(user, upload_id)
+    if not (path and os.path.exists(path)):
+        return None, None
+    with open(path, encoding='utf-8') as fh:
+        return path, json.load(fh)
+
+
 def _parse(upload):
-    """[(line number, row with lower-case keys)] for the lines that hold something."""
+    """(lines, columns, whole). lines is [(line number, row with lower-case keys)] for the
+    lines that hold something; whole maps each of those line numbers (as text) to the
+    line as it is in the file: its non-empty cells under the file's own column names."""
     header, rows = _read_upload_rows(upload)
     names = {h.lower() for h in header}
     if not names & {c.lower() for c in SKU_COLUMNS} and not names & {c.lower() for c in TITLE_COLUMNS}:
         raise ValueError('The file needs a SKU or a Title column. Upload the inventory export, not the product file.')
-    out = []
+    out, whole = [], {}
     for i, r in enumerate(rows, start=2):
         row = {k.lower(): str(v).strip() for k, v in r.items() if k and k.lower() in KEPT_COLUMNS and str(v or '').strip()}
         if _cell(row, *SKU_COLUMNS) or _cell(row, *TITLE_COLUMNS):
             out.append([i, row])
+            whole[str(i)] = {k: str(v).strip() for k, v in r.items() if k and str(v or '').strip()}
         if len(out) > MAX_ROWS:
             raise ValueError(f'The file has more than {MAX_ROWS:,} lines. Split it into smaller files.')
-    return out
+    return out, [h for h in header if h], whole
 
 
 # ---------------------------------------------------------------- matching
@@ -323,7 +337,7 @@ def _seen_in(imp):
     return seen
 
 
-def _apply(user, imp, lk, batch):
+def _apply(user, imp, lk, batch, whole=None):
     seen = _seen_in(imp)
     plans = [_plan(lk, line, row, seen) for line, row in batch]
     product_ids = [p['id'] for p in plans if p.get('kind') == 'product' and p['status'] == 'updated']
@@ -362,7 +376,8 @@ def _apply(user, imp, lk, batch):
                 product_id=plan.get('product_id') if plan.get('kind') else None,
                 variant_id=plan['id'] if plan.get('kind') == 'variant' else None,
                 product_name=plan['product_name'], sku=plan['sku'], matched_by=plan['matched_by'],
-                status=plan['status'], changes=plan['changes'], message=plan['message'][:255]))
+                status=plan['status'], changes=plan['changes'], message=plan['message'][:255],
+                row_data=_row_data(plan, rows_by_line, whole) if plan['status'] == 'not_found' else {}))
         InventoryMovement.objects.bulk_create(movements)
         InventoryImportChange.objects.bulk_create(records, batch_size=500)
         counts, _ = _counts(plans)
@@ -376,6 +391,13 @@ def _apply(user, imp, lk, batch):
             imp.stock_column = ', '.join(sorted(cols))[:40]
         imp.save()
     return plans
+
+
+def _row_data(plan, rows_by_line, whole):
+    """The line as it was in the file. Files previewed before whole rows were kept only
+    have the columns the upload reads."""
+    line = plan['row_number']
+    return (whole or {}).get(str(line)) or rows_by_line.get(line) or {}
 
 
 def _save(obj, plan, changes, now):
@@ -421,7 +443,7 @@ def import_inventory(request):
         if f.size > MAX_IMPORT_BYTES:
             return Response({'error': 'File is too large (max 10 MB). Split it into smaller files.'}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            rows = _parse(f)
+            rows, columns, whole = _parse(f)
         except ValueError as e:
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         if not rows:
@@ -432,23 +454,25 @@ def import_inventory(request):
             lk = _Lookups(user, chunk)  # once per chunk, not once per line
             plans.extend(_plan(lk, line, row, seen) for line, row in chunk)
         counts, fields = _counts(plans)
+        # Kept even when nothing will update, so the lines that found no product can
+        # still be downloaded (check_id). upload_id is only given when there is
+        # something to apply.
+        check_id = _store(user, f.name, rows, columns, whole)
         return Response({
             'dry_run': True, 'file_name': f.name, 'total_rows': len(rows), **counts,
             'field_counts': fields, 'items': _sample(plans),
-            'upload_id': _store(user, f.name, rows) if counts['updated'] else None,
+            'upload_id': check_id if counts['updated'] else None, 'check_id': check_id,
             'batch_size': DEFAULT_BATCH,
         })
 
-    path = _upload_path(user, upload_id)
-    if not (path and os.path.exists(path)):
+    path, saved = _load(user, upload_id)
+    if saved is None:
         return Response({'error': 'This upload has expired. Choose the file and preview it again.'}, status=status.HTTP_400_BAD_REQUEST)
     try:
         offset = max(0, int(request.data.get('offset', 0)))
         limit = max(1, min(int(request.data.get('limit', DEFAULT_BATCH)), MAX_BATCH))
     except (TypeError, ValueError):
         return Response({'error': 'offset and limit must be whole numbers'}, status=status.HTTP_400_BAD_REQUEST)
-    with open(path, encoding='utf-8') as fh:
-        saved = json.load(fh)
     rows = saved['rows']
 
     import_id = request.data.get('import_id')
@@ -457,12 +481,13 @@ def import_inventory(request):
         if not imp:
             return Response({'error': 'Upload record not found'}, status=status.HTTP_400_BAD_REQUEST)
     elif offset == 0:
-        imp = InventoryImport.objects.create(uploaded_by=user, file_name=saved.get('file_name', '')[:255])
+        imp = InventoryImport.objects.create(uploaded_by=user, file_name=saved.get('file_name', '')[:255],
+                                             file_columns=saved.get('columns') or [])
     else:
         return Response({'error': 'import_id is required after the first batch'}, status=status.HTTP_400_BAD_REQUEST)
 
     batch = rows[offset:offset + limit]
-    plans = _apply(user, imp, _Lookups(user, batch), batch) if batch else []
+    plans = _apply(user, imp, _Lookups(user, batch), batch, saved.get('whole')) if batch else []
     next_offset = offset + limit if offset + limit < len(rows) else None
     if next_offset is None:
         imp.status, imp.finished_at = 'completed', timezone.now()
@@ -564,3 +589,61 @@ def download_inventory_import(request, pk):
     resp = HttpResponse(('\ufeff' + out.getvalue()).encode('utf-8'), content_type='text/csv; charset=utf-8')
     resp['Content-Disposition'] = f'attachment; filename="inventory-upload-{imp.id}-changes.csv"'
     return resp
+
+
+# ---------------------------------------------------------------- lines not in the catalog
+
+def _not_found_csv(columns, lines, file_name, note):
+    """CSV of the lines that found no product: Line, Reason, then the file's own columns,
+    so it can be filled in and used for the product bulk upload."""
+    lines = list(lines)
+    cols = list(dict.fromkeys(columns))
+    for _, _, data in lines:  # columns of rows the header does not list (older uploads)
+        cols += [k for k in data if k not in cols]
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(['Line', 'Reason', *cols])
+    for line, reason, data in lines:
+        w.writerow([line, reason, *[data.get(c, '') for c in cols]])
+    w.writerow([])
+    w.writerow([note])
+    base = re.sub(r'[^A-Za-z0-9._-]+', '-', os.path.splitext(file_name or 'inventory')[0]).strip('-') or 'inventory'
+    resp = HttpResponse(('\ufeff' + out.getvalue()).encode('utf-8'), content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = f'attachment; filename="not-in-catalog-{base}.csv"'
+    return resp
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def download_preview_not_found(request):
+    """?check_id= from a preview: the file's lines that match no product, checked again
+    now, with every column of the file. Works before (or without) applying the upload."""
+    _, saved = _load(request.user, str(request.query_params.get('check_id', '')).strip())
+    if saved is None:
+        return Response({'error': 'This check has expired. Choose the file and check it again.'}, status=status.HTTP_400_BAD_REQUEST)
+    rows, whole, plans, seen = saved['rows'], saved.get('whole') or {}, [], {}
+    for i in range(0, len(rows), 2000):
+        chunk = rows[i:i + 2000]
+        lk = _Lookups(request.user, chunk)
+        plans.extend(_plan(lk, line, row, seen) for line, row in chunk)
+    rows_by_line = {line: row for line, row in rows}
+    missing = [(p['row_number'], p['message'], _row_data(p, rows_by_line, whole)) for p in plans if p['status'] == 'not_found']
+    note = f'{len(missing):,} of {len(rows):,} lines of {saved.get("file_name", "the file")} match no product (checked {timezone.localtime():%Y-%m-%d %H:%M})'
+    return _not_found_csv(saved.get('columns') or [], missing, saved.get('file_name', ''), note)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def download_import_not_found(request, pk):
+    """The lines of one finished upload that matched no product, with every column of the
+    file. Uploads made before whole lines were kept give their Title, SKU and Source File."""
+    imp = _visible_imports(request.user).filter(pk=pk).first()
+    if not imp:
+        return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
+    missing = []
+    for c in imp.changes.filter(status='not_found').iterator(chunk_size=2000):
+        data = c.row_data or {k: v for k, v in (('Source File', c.source_file), ('Title', c.product_name), ('SKU', c.sku)) if v}
+        missing.append((c.row_number, c.message, data))
+    who = imp.uploaded_by.username if imp.uploaded_by else 'unknown'
+    note = f'{len(missing):,} lines of upload #{imp.id} ({imp.file_name}, by {who} on {timezone.localtime(imp.created_at):%Y-%m-%d %H:%M}) matched no product'
+    return _not_found_csv(imp.file_columns or [], missing, imp.file_name, note)

@@ -4,6 +4,7 @@ from .thumbs import product_thumb
 from .restock import AdminStockAlertSummary, StockAlertView
 from .inventory_import import (
     import_inventory, download_inventory_import, InventoryImportListView, InventoryImportChangeListView,
+    download_preview_not_found, download_import_not_found,
 )
 from .views import (
     ProductViewSet, CartViewSet, AddressViewSet, OrderViewSet, WishlistViewSet,
@@ -93,6 +94,8 @@ urlpatterns = [
     path('inventory/import/', import_inventory, name='inventory-import'),
     path('inventory/imports/', InventoryImportListView.as_view(), name='inventory-imports'),
     path('inventory/imports/<int:pk>/download/', download_inventory_import, name='inventory-import-download'),
+    path('inventory/imports/<int:pk>/not-found/', download_import_not_found, name='inventory-import-not-found'),
+    path('inventory/import/not-found/', download_preview_not_found, name='inventory-preview-not-found'),
     path('inventory/import-changes/', InventoryImportChangeListView.as_view(), name='inventory-import-changes'),
     path('variant-change-log/', VariantChangeLogListView.as_view(), name='variant-change-log'),
     path('', include(router.urls)),

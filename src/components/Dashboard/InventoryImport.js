@@ -58,6 +58,47 @@ export const UploadChangeNote = ({ change, className = '' }) => {
 };
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
+// Saves a CSV the server sends (the browser can't add the login header to a plain link).
+const saveCsv = async (url, params, fallbackName) => {
+  try {
+    const res = await api.get(url, { params, responseType: 'blob', timeout: 300000 });
+    const name = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1] || fallbackName;
+    const href = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = href; a.download = name; a.click();
+    URL.revokeObjectURL(href);
+  } catch (err) {
+    let msg = 'Could not download. Please try again.';
+    try { msg = JSON.parse(await err.response.data.text()).error || msg; } catch { /* not JSON */ }
+    toast.error(msg);
+  }
+};
+
+// The lines of a file that match no product in the catalog, with every column of the file,
+// so they can be added with the product bulk upload. From a check (checkId) or an upload (importId).
+const NotFoundDownload = ({ count, checkId, importId, className = '' }) => {
+  const [busy, setBusy] = useState(false);
+  if (!count || (!checkId && !importId)) return null;
+  const go = async () => {
+    setBusy(true);
+    await (importId
+      ? saveCsv(`/ecommerce/inventory/imports/${importId}/not-found/`, {}, `not-in-catalog-upload-${importId}.csv`)
+      : saveCsv('/ecommerce/inventory/import/not-found/', { check_id: checkId }, 'not-in-catalog.csv'));
+    setBusy(false);
+  };
+  return (
+    <button
+      type="button"
+      onClick={go}
+      disabled={busy}
+      title="Lines of the file that match no product in the catalog, with all their columns"
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 ring-1 ring-amber-200 text-xs font-bold hover:bg-amber-100 disabled:opacity-50 ${className}`}
+    >
+      <Download className="w-3.5 h-3.5" /> {busy ? 'Preparing…' : `Download ${fmt(count)} products not in catalog (CSV)`}
+    </button>
+  );
+};
+
 const Modal = ({ title, icon: Icon, onClose, children, wide }) => (
   <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-3" onClick={onClose}>
     <div
@@ -266,6 +307,14 @@ export const InventoryUploadModal = ({ onClose, onDone, onShowHistory }) => {
           </p>
           <CountCards data={preview} />
           <FieldCounts counts={preview.field_counts} />
+          {preview.not_found > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 px-3 py-2">
+              <p className="text-xs text-amber-800 dark:text-amber-300 flex-1 min-w-[200px]">
+                {fmt(preview.not_found)} lines match no product in the catalog. Download them with all their details to add them with the product bulk upload.
+              </p>
+              <NotFoundDownload count={preview.not_found} checkId={preview.check_id} />
+            </div>
+          )}
           <div className="inline-flex bg-slate-100 dark:bg-gray-900 p-1 rounded-xl">
             {[['all', 'All'], ['updated', 'Will update'], ['not_found', 'Not found'], ['skipped', 'Skipped'], ['unchanged', 'No change']].map(([id, label]) => (
               <button
@@ -320,6 +369,7 @@ export const InventoryUploadModal = ({ onClose, onDone, onShowHistory }) => {
                 See every change
               </button>
             )}
+            <NotFoundDownload count={result.not_found} importId={result.import_id} className="px-4 py-2" />
             <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl bg-slate-100 text-[#0C2538] text-xs font-bold">Close</button>
           </div>
         </div>
@@ -368,17 +418,7 @@ export const InventoryHistoryModal = ({ onClose, initialImportId = null }) => {
   }, [selected, page, status, field, q]);
   useEffect(load, [load]);
 
-  const download = async () => {
-    try {
-      const res = await api.get(`/ecommerce/inventory/imports/${selected}/download/`, { responseType: 'blob', timeout: 300000 });
-      const url = URL.createObjectURL(res.data);
-      const a = document.createElement('a');
-      a.href = url; a.download = `inventory-upload-${selected}-changes.csv`; a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error('Could not download. Please try again.');
-    }
-  };
+  const download = () => saveCsv(`/ecommerce/inventory/imports/${selected}/download/`, {}, `inventory-upload-${selected}-changes.csv`);
 
   const current = imports.find((i) => i.id === selected);
   const pages = Math.max(1, Math.ceil(lines.count / PAGE));
@@ -417,9 +457,12 @@ export const InventoryHistoryModal = ({ onClose, initialImportId = null }) => {
                     {fmt(current.not_found_count)} not found, {fmt(current.skipped_count)} skipped
                   </p>
                 </div>
-                <button type="button" onClick={download} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 text-xs font-bold text-[#0C2538] dark:text-gray-200">
-                  <Download className="w-3.5 h-3.5" /> Download all lines (CSV)
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <NotFoundDownload count={current.not_found_count} importId={current.id} />
+                  <button type="button" onClick={download} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-gray-700 text-xs font-bold text-[#0C2538] dark:text-gray-200">
+                    <Download className="w-3.5 h-3.5" /> Download all lines (CSV)
+                  </button>
+                </div>
               </div>
             )}
             <div className="flex flex-wrap gap-2">

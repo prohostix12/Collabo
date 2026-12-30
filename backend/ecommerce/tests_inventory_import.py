@@ -205,3 +205,43 @@ class InventoryImportTests(TestCase):
         mat.refresh_from_db()
         self.assertEqual((mat.sku, mat.stock), ('mat_no4', 7))
         self.assertEqual(InventoryImportChange.objects.filter(product=mat, status='updated').count(), 1)
+
+    def not_found_csv(self, res):
+        self.assertEqual(res.status_code, 200, getattr(res, 'data', res.content[:200]))
+        self.assertIn('not-in-catalog-inventory.csv', res['Content-Disposition'])
+        rows = list(csv.reader(io.StringIO(res.content.decode('utf-8-sig'))))
+        return rows[0], [r for r in rows[1:] if len(r) > 2]
+
+    def test_preview_download_lists_lines_not_in_catalog_with_every_column(self):
+        # Nothing in this file will update: the check is kept anyway, so the download works.
+        res = self.preview(self.admin, [line('Never Uploaded', 'ghost_sku', '10', hs='1234')])
+        self.assertEqual((res.data['updated'], res.data['not_found']), (0, 1))
+        self.assertIsNone(res.data['upload_id'])
+        header, rows = self.not_found_csv(self.client.get(reverse('inventory-preview-not-found'), {'check_id': res.data['check_id']}))
+        self.assertEqual(header, ['Line', 'Reason', *HEADER])
+        self.assertEqual(len(rows), 1)
+        got = dict(zip(header, rows[0]))
+        self.assertEqual((got['Line'], got['Title'], got['SKU'], got['HS Code'], got['Incoming (not editable)']),
+                         ('2', 'Never Uploaded', 'ghost_sku', '1234', '0'))
+        self.assertIn('No product with this SKU or name', got['Reason'])
+        # Another user can't use someone else's check.
+        self.client.force_authenticate(self.seller)
+        res = self.client.get(reverse('inventory-preview-not-found'), {'check_id': res.data['check_id']})
+        self.assertEqual(res.status_code, 400)
+
+    def test_history_download_lists_lines_not_in_catalog(self):
+        imp = self.apply_all(self.preview(self.admin, self.file_rows()).data)
+        self.assertEqual(imp.file_columns, HEADER)
+        header, rows = self.not_found_csv(self.client.get(reverse('inventory-import-not-found', args=[imp.id])))
+        self.assertEqual(header, ['Line', 'Reason', *HEADER])
+        self.assertEqual([dict(zip(header, r))['SKU'] for r in rows], ['ghost_sku'])
+        self.assertEqual(dict(zip(header, rows[0]))['Location'], 'Shop Location')
+        # Uploads made before whole lines were kept still give name and SKU.
+        InventoryImportChange.objects.filter(upload=imp).update(row_data={})
+        InventoryImport.objects.filter(pk=imp.pk).update(file_columns=[])
+        header, rows = self.not_found_csv(self.client.get(reverse('inventory-import-not-found', args=[imp.id])))
+        self.assertEqual(header, ['Line', 'Reason', 'Source File', 'Title', 'SKU'])
+        self.assertEqual(rows[0][2:], ['inventory_export_1.csv', 'Never Uploaded', 'ghost_sku'])
+        # Other sellers can't download it.
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get(reverse('inventory-import-not-found', args=[imp.id])).status_code, 404)
