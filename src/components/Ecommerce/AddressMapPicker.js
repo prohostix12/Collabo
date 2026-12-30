@@ -118,9 +118,9 @@ const AddressMapPicker = ({ start, onClose, onConfirm, onManual }) => {
 
   return (
     <div className="fixed inset-0 z-[90] bg-black/50 sm:p-6 flex items-stretch sm:items-center justify-center">
-      <div className="relative bg-white dark:bg-slate-900 w-full sm:max-w-3xl sm:rounded-2xl overflow-hidden flex flex-col sm:h-[86vh] shadow-2xl">
+      <div className="relative bg-white dark:bg-slate-900 w-full sm:max-w-3xl sm:rounded-2xl overflow-hidden flex flex-col h-full sm:h-[86vh] sm:max-h-[860px] shadow-2xl">
         {/* Header with search */}
-        <div className="z-[600] bg-white dark:bg-slate-900 px-3 sm:px-4 pt-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+        <div className="shrink-0 z-[600] bg-white dark:bg-slate-900 px-3 sm:px-4 pt-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2 mb-2.5">
             <button type="button" onClick={onClose} aria-label="Back" className="p-1.5 -ml-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800">
               <ArrowLeft className="w-5 h-5 text-slate-700 dark:text-slate-200" />
@@ -162,7 +162,8 @@ const AddressMapPicker = ({ start, onClose, onConfirm, onManual }) => {
         </div>
 
         {/* Map with a fixed centre pin */}
-        <div className="relative flex-1 min-h-[300px]" onPointerDown={() => setSearchOpen(false)}>
+        {/* Only the map shrinks on short screens; the header and the address panel keep their size. */}
+        <div className="relative flex-1 min-h-[220px]" onPointerDown={() => setSearchOpen(false)}>
           <div ref={mapDiv} className="absolute inset-0 z-0" />
           <div className="pointer-events-none absolute left-1/2 top-1/2 z-[500] -translate-x-1/2 -translate-y-full flex flex-col items-center">
             {!moving && (
@@ -186,7 +187,7 @@ const AddressMapPicker = ({ start, onClose, onConfirm, onManual }) => {
         </div>
 
         {/* Address of the spot under the pin */}
-        <div className="z-[600] bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 px-4 pt-3.5 pb-4 space-y-3 shadow-[0_-6px_20px_rgba(0,0,0,0.06)]">
+        <div className="shrink-0 z-[600] bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 px-4 pt-3.5 pb-4 space-y-3 shadow-[0_-6px_20px_rgba(0,0,0,0.06)]">
           {notice && <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 dark:bg-amber-500/10 dark:text-amber-300 rounded-lg px-3 py-2">{notice}</p>}
           <div className="flex items-start gap-3 min-h-[44px]">
             <MapPin className="w-5 h-5 text-orange-500 mt-0.5 shrink-0" />
