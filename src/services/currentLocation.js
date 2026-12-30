@@ -1,20 +1,21 @@
-// "Use my current location" for address forms: the browser's location, turned into
-// address fields with OpenStreetMap's reverse lookup (the same service the mobile app
-// uses). The location only leaves the browser when the shopper asks for it.
+// Location for address forms: the browser's location, turned into address fields with
+// OpenStreetMap lookups (the same service the mobile app uses), and place suggestions
+// for the map's search box. The location only leaves the browser when the shopper
+// opens the map or asks for it.
 
 const positionError = (err) => {
   if (!window.isSecureContext) return 'Location only works on a secure (https) page.';
   switch (err?.code) {
-    case 1: return 'Location permission was denied. Allow location for this site in your browser settings, or type the address.';
-    case 2: return 'Your location could not be found. Turn on location (GPS) and try again.';
-    case 3: return 'Finding your location took too long. Please try again.';
-    default: return 'Could not get your location. Please type the address.';
+    case 1: return 'Location access is off for this site. Allow it in your browser, or search for your area.';
+    case 2: return 'Your location could not be found. Turn on location (GPS), or search for your area.';
+    case 3: return 'Finding your location took too long. Try again, or search for your area.';
+    default: return 'Could not get your location. Search for your area instead.';
   }
 };
 
 export const getPosition = () => new Promise((resolve, reject) => {
   if (!navigator.geolocation) {
-    reject(new Error('This browser cannot share your location. Please type the address.'));
+    reject(new Error('This browser cannot share your location. Search for your area instead.'));
     return;
   }
   navigator.geolocation.getCurrentPosition(
@@ -26,10 +27,17 @@ export const getPosition = () => new Promise((resolve, reject) => {
 
 const first = (...values) => values.find(v => v && String(v).trim()) || '';
 
-// Address fields for a point: { street_address, city, district, state, postal_code, label }.
+// National and state highways ("Salem - Kochi - Kanyakumari Road", "NH 66") are where
+// the pin happens to be, not a street anyone writes in an address.
+const isHighway = (road) => /\b(NH|SH)\s?-?\d|national highway|state highway|\s-\s/i.test(road || '');
+
+// Address parts for a point:
+// { locality, area, city, district, state, postal_code, label }
+//   locality  short name for the spot, e.g. "Edappally"
+//   area      road and locality for the "Road / Area / Colony" field
 export const reverseGeocode = async (latitude, longitude, { signal } = {}) => {
   const url = 'https://nominatim.openstreetmap.org/reverse?' + new URLSearchParams({
-    lat: latitude, lon: longitude, format: 'jsonv2', addressdetails: '1', 'accept-language': 'en',
+    lat: latitude, lon: longitude, format: 'jsonv2', addressdetails: '1', zoom: '18', 'accept-language': 'en',
   });
   let data;
   try {
@@ -38,15 +46,16 @@ export const reverseGeocode = async (latitude, longitude, { signal } = {}) => {
     data = await res.json();
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
-    throw new Error('Could not look up the address for this spot. Please type it.');
+    throw new Error('Could not look up the address for this spot. Try again, or enter it manually.');
   }
   const a = data?.address || {};
-  const street = [a.house_number, a.building, a.amenity, a.road, first(a.suburb, a.neighbourhood, a.residential)]
-    .filter(v => v && String(v).trim());
-  const city = first(a.city, a.town, a.village, a.municipality, a.suburb);
+  const city = first(a.city, a.town, a.village, a.municipality);
+  const locality = first(a.neighbourhood, a.suburb, a.residential, a.quarter, a.city_district, a.hamlet, a.village, city);
+  const road = isHighway(a.road) ? '' : first(a.road, a.pedestrian, a.footway);
   return {
-    street_address: street.length ? street.join(', ') : (data?.display_name || '').split(',')[0],
-    city,
+    locality,
+    area: [...new Set([road, first(a.suburb, a.neighbourhood, a.residential, a.quarter), a.city_district].filter(Boolean))].join(', ') || locality,
+    city: city || first(a.county, a.state_district),
     // In India OSM puts the taluk in "county" and the district in "state_district".
     district: first(a.state_district, a.district, a.county, city),
     state: first(a.state),
@@ -55,9 +64,22 @@ export const reverseGeocode = async (latitude, longitude, { signal } = {}) => {
   };
 };
 
-// The address where the shopper is now (without the display label).
-export const getCurrentAddress = async () => {
-  const { latitude, longitude } = await getPosition();
-  const { label, ...fields } = await reverseGeocode(latitude, longitude);
-  return fields;
+// Place suggestions while typing in the map's search box (Photon, an OpenStreetMap
+// search built for this). Results near `near` come first; only places in India.
+export const searchPlaces = async (query, near, { signal } = {}) => {
+  const params = new URLSearchParams({ q: query, limit: '8', lang: 'en' });
+  if (near) { params.set('lat', near.lat); params.set('lon', near.lng); }
+  const res = await fetch(`https://photon.komoot.io/api/?${params}`, { signal });
+  if (!res.ok) throw new Error('Search is not working right now.');
+  const data = await res.json();
+  return (data.features || [])
+    .filter(f => (f.properties?.countrycode || '').toUpperCase() === 'IN')
+    .slice(0, 6)
+    .map(f => {
+      const p = f.properties;
+      const title = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || p.city || p.district || p.state;
+      const rest = [p.street && p.name ? p.street : '', p.district, p.city !== title ? p.city : '', p.state, p.postcode]
+        .filter(Boolean);
+      return { id: `${p.osm_type}${p.osm_id}`, title, subtitle: [...new Set(rest)].join(', '), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] };
+    });
 };
