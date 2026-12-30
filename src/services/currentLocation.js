@@ -13,17 +13,46 @@ const positionError = (err) => {
   }
 };
 
-export const getPosition = () => new Promise((resolve, reject) => {
+const LAST_KEY = 'collabo_last_location';
+
+// Where the shopper was last seen, kept only in this browser, so the map can open
+// there at once instead of on all of India. Ignored after a week.
+export const lastKnownPosition = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_KEY) || 'null');
+    return v && Date.now() - v.at < 7 * 864e5 ? { lat: v.lat, lng: v.lng } : null;
+  } catch { return null; }
+};
+const remember = (c) => {
+  try { localStorage.setItem(LAST_KEY, JSON.stringify({ lat: c.latitude, lng: c.longitude, at: Date.now() })); } catch { /* private mode */ }
+};
+
+// `precise: false` answers fast (wifi/IP based, or a fix from the last few minutes);
+// `precise: true` waits for the best fix the device can give (can take several seconds).
+export const getPosition = ({ precise = true } = {}) => new Promise((resolve, reject) => {
   if (!navigator.geolocation) {
     reject(new Error('This browser cannot share your location. Search for your area instead.'));
     return;
   }
   navigator.geolocation.getCurrentPosition(
-    (pos) => resolve(pos.coords),
-    (err) => reject(new Error(positionError(err))),
-    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+    (pos) => { remember(pos.coords); resolve(pos.coords); },
+    (err) => reject(Object.assign(new Error(positionError(err)), { code: err?.code })),
+    precise
+      ? { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      : { enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60000 },
   );
 });
+
+// A quick fix right away, then a precise one: onFix is called for each (precise: false,
+// then true). Rejects only if neither arrives.
+export const locate = (onFix) => {
+  let got = false;
+  const quick = getPosition({ precise: false }).then(c => { got = true; onFix(c, false); });
+  const precise = getPosition({ precise: true }).then(c => { got = true; onFix(c, true); });
+  return Promise.allSettled([quick, precise]).then(([q, p]) => {
+    if (!got) throw (p.reason || q.reason);
+  });
+};
 
 const first = (...values) => values.find(v => v && String(v).trim()) || '';
 
@@ -35,7 +64,11 @@ const isHighway = (road) => /\b(NH|SH)\s?-?\d|national highway|state highway|\s-
 // { locality, area, city, district, state, postal_code, label }
 //   locality  short name for the spot, e.g. "Edappally"
 //   area      road and locality for the "Road / Area / Colony" field
+const lookups = new Map(); // address of a spot (about 1 m), so revisiting it is instant
+
 export const reverseGeocode = async (latitude, longitude, { signal } = {}) => {
+  const key = `${latitude.toFixed(5)},${longitude.toFixed(5)}`;
+  if (lookups.has(key)) return lookups.get(key);
   const url = 'https://nominatim.openstreetmap.org/reverse?' + new URLSearchParams({
     lat: latitude, lon: longitude, format: 'jsonv2', addressdetails: '1', zoom: '18', 'accept-language': 'en',
   });
@@ -52,7 +85,7 @@ export const reverseGeocode = async (latitude, longitude, { signal } = {}) => {
   const city = first(a.city, a.town, a.village, a.municipality);
   const locality = first(a.neighbourhood, a.suburb, a.residential, a.quarter, a.city_district, a.hamlet, a.village, city);
   const road = isHighway(a.road) ? '' : first(a.road, a.pedestrian, a.footway);
-  return {
+  const result = {
     locality,
     area: [...new Set([road, first(a.suburb, a.neighbourhood, a.residential, a.quarter), a.city_district].filter(Boolean))].join(', ') || locality,
     city: city || first(a.county, a.state_district),
@@ -62,6 +95,8 @@ export const reverseGeocode = async (latitude, longitude, { signal } = {}) => {
     postal_code: first(a.postcode).replace(/\s+/g, ''),
     label: data?.display_name || '',
   };
+  lookups.set(key, result);
+  return result;
 };
 
 // Place suggestions while typing in the map's search box (Photon, an OpenStreetMap

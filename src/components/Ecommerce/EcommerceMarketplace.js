@@ -2036,6 +2036,11 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     }
   };
 
+  // Start downloading the address map as soon as checkout opens, so "Add New" opens it at once.
+  useEffect(() => {
+    if (currentView === 'checkout') import('./AddressMapPicker').catch(() => {});
+  }, [currentView]);
+
   const closeAddressForm = () => {
     setShowAddressForm(false);
     setEditingAddressId(null);

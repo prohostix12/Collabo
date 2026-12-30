@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { ArrowLeft, LocateFixed, MapPin, Search, X } from 'lucide-react';
-import { getPosition, reverseGeocode, searchPlaces } from '../../services/currentLocation';
+import { lastKnownPosition, locate, reverseGeocode, searchPlaces } from '../../services/currentLocation';
 
 // Step 1 of adding an address, the way Amazon and Flipkart do it: a full-screen map
 // that opens on the shopper's current location, a search box with suggestions, a pin
@@ -15,13 +15,17 @@ const EXACT_ZOOM = 17;
 const AddressMapPicker = ({ start, onClose, onConfirm, onManual }) => {
   const mapDiv = useRef(null);
   const map = useRef(null);
+  const jumped = useRef(false); // the next move is a jump we made (location, search), not a drag
+  const userMoved = useRef(false); // the shopper has moved the map themselves
   const lookup = useRef(null); // pending address lookup: { timer, controller }
   const suggest = useRef(null); // pending search: { timer, controller }
   const [place, setPlace] = useState(null); // reverseGeocode result + lat/lng
   const [looking, setLooking] = useState(false);
   const [moving, setMoving] = useState(false);
   const [notice, setNotice] = useState('');
-  const [zoom, setZoom] = useState(start ? EXACT_ZOOM : INDIA.zoom);
+  // Open where the shopper was last time (if known) instead of on all of India.
+  const [opening] = useState(() => start || lastKnownPosition());
+  const [zoom, setZoom] = useState(opening ? EXACT_ZOOM : INDIA.zoom);
   const [locating, setLocating] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -37,7 +41,10 @@ const AddressMapPicker = ({ start, onClose, onConfirm, onManual }) => {
     if (m.getZoom() < 13) { setPlace(null); return; }
     const controller = new AbortController();
     setLooking(true);
-    // Wait until the map has settled: OpenStreetMap asks for at most one lookup a second.
+    // After a jump, look up at once. After a drag, wait a moment in case the shopper is
+    // still adjusting (OpenStreetMap asks for no more than one lookup a second).
+    const wait = jumped.current ? 0 : 450;
+    jumped.current = false;
     const timer = setTimeout(async () => {
       const { lat, lng } = m.getCenter();
       try {
@@ -47,16 +54,31 @@ const AddressMapPicker = ({ start, onClose, onConfirm, onManual }) => {
       } finally {
         if (!controller.signal.aborted) setLooking(false);
       }
-    }, 700);
+    }, wait);
     lookup.current = { timer, controller };
   };
 
+  const jumpTo = (lat, lng) => {
+    jumped.current = true;
+    map.current?.setView([lat, lng], EXACT_ZOOM);
+  };
+
+  // A quick fix moves the map at once; the precise fix that follows only moves it again
+  // if it's noticeably different and the shopper hasn't moved the map in the meantime.
   const useCurrentLocation = async () => {
     setLocating(true);
     setNotice('');
+    userMoved.current = false;
     try {
-      const { latitude, longitude } = await getPosition();
-      map.current?.setView([latitude, longitude], EXACT_ZOOM);
+      await locate((c, precise) => {
+        const m = map.current;
+        if (!m) return;
+        setLocating(false);
+        if (precise && userMoved.current) return;
+        const here = L.latLng(c.latitude, c.longitude);
+        if (m.getZoom() >= 13 && m.distance(m.getCenter(), here) < 25) return; // already there
+        jumpTo(c.latitude, c.longitude);
+      });
     } catch (err) {
       setNotice(err.message);
     } finally {
@@ -66,7 +88,7 @@ const AddressMapPicker = ({ start, onClose, onConfirm, onManual }) => {
 
   useEffect(() => {
     const m = L.map(mapDiv.current, { zoomControl: false }).setView(
-      start ? [start.lat, start.lng] : INDIA.center, start ? EXACT_ZOOM : INDIA.zoom,
+      opening ? [opening.lat, opening.lng] : INDIA.center, opening ? EXACT_ZOOM : INDIA.zoom,
     );
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
@@ -75,9 +97,11 @@ const AddressMapPicker = ({ start, onClose, onConfirm, onManual }) => {
     L.control.zoom({ position: 'topright' }).addTo(m);
     m.on('movestart', () => setMoving(true));
     m.on('moveend', lookUpCenter);
+    m.on('dragstart', () => { userMoved.current = true; });
     map.current = m;
     const t = setTimeout(() => m.invalidateSize(), 50);
-    if (start) lookUpCenter(); else useCurrentLocation();
+    if (opening) { jumped.current = true; lookUpCenter(); }
+    if (!start) useCurrentLocation();
     return () => {
       clearTimeout(t);
       clearTimeout(lookup.current?.timer);
@@ -111,7 +135,8 @@ const AddressMapPicker = ({ start, onClose, onConfirm, onManual }) => {
     setResults([]);
     setSearchOpen(false);
     setNotice('');
-    map.current?.setView([r.lat, r.lng], EXACT_ZOOM);
+    userMoved.current = true;
+    jumpTo(r.lat, r.lng);
   };
 
   const ready = place && !looking && !moving && zoom >= 13;
