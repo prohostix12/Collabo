@@ -37,7 +37,7 @@ from rest_framework.response import Response
 
 from accounts.rbac import user_has_any_permission
 from .models import InventoryImport, InventoryImportChange, InventoryMovement, Product, ProductVariant
-from .views import IMPORT_DIR, MAX_IMPORT_BYTES, _read_upload_rows
+from .views import IMPORT_DIR, MAX_IMPORT_BYTES, MAX_IMPORT_MB, _read_upload_rows
 
 MAX_ROWS = 20000
 DEFAULT_BATCH = 500
@@ -441,7 +441,7 @@ def import_inventory(request):
         if not f.name.lower().endswith(('.csv', '.xlsx')):
             return Response({'error': 'Upload a .csv or .xlsx file'}, status=status.HTTP_400_BAD_REQUEST)
         if f.size > MAX_IMPORT_BYTES:
-            return Response({'error': 'File is too large (max 10 MB). Split it into smaller files.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'error': f'File is too large (max {MAX_IMPORT_MB} MB). Split it into smaller files.'}, status=status.HTTP_400_BAD_REQUEST)
         try:
             rows, columns, whole = _parse(f)
         except ValueError as e:

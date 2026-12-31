@@ -199,7 +199,16 @@ class BatchedImportTests(TestCase):
             views.MAX_IMPORT_PRODUCTS = old
         self.assertEqual(res.status_code, 400)
         self.assertIn('at most 5', res.data['error'])
-        self.assertEqual(views.MAX_IMPORT_PRODUCTS, 5000)
+        self.assertEqual(views.MAX_IMPORT_PRODUCTS, 10000)
+        self.assertEqual(views.MAX_IMPORT_BYTES, 25 * 1024 * 1024)  # nginx allows 25M on the server
+        old = views.MAX_IMPORT_BYTES
+        views.MAX_IMPORT_BYTES = 10
+        try:
+            res = self.upload(2, dry_run='true')
+        finally:
+            views.MAX_IMPORT_BYTES = old
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('File is too large', res.data['error'])
 
     def test_single_request_import_still_works(self):
         res = self.upload(3)

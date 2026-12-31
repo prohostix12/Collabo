@@ -155,6 +155,11 @@ class CategoryMatcher:
         for cat_words, cat in self._split:
             if len(cat_words) != len(words):
                 continue
+            # Cheap upper bounds first: most categories can't be close, so skip the full comparison.
+            joined = ' '.join(cat_words)
+            quick = difflib.SequenceMatcher(None, key, joined)
+            if quick.real_quick_ratio() < SPELLING_CUTOFF or quick.quick_ratio() < SPELLING_CUTOFF:
+                continue
             free, ok = list(range(len(cat_words))), True
             for w in words:
                 ratio, i = max((difflib.SequenceMatcher(None, w, cat_words[j]).ratio(), j) for j in free)
@@ -165,7 +170,7 @@ class CategoryMatcher:
                 free.remove(i)
             if not ok:
                 continue
-            total = difflib.SequenceMatcher(None, key, ' '.join(cat_words)).ratio()
+            total = quick.ratio()
             if total >= SPELLING_CUTOFF and (best is None or total > best[0]):
                 best = (total, cat)
         return best[1] if best else None

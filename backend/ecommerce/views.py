@@ -3465,8 +3465,11 @@ def _strip_html(html_string):
     return '\n'.join(line for line in lines if line).strip()
 
 
-MAX_IMPORT_BYTES = 10 * 1024 * 1024
-MAX_IMPORT_PRODUCTS = 5000
+# 25 MB is also nginx's client_max_body_size on the server; raise both together.
+MAX_IMPORT_BYTES = 25 * 1024 * 1024
+MAX_IMPORT_MB = MAX_IMPORT_BYTES // (1024 * 1024)
+MAX_IMPORT_PRODUCTS = 10000
+MAX_FILE_ROWS = 100000
 # An upload is checked once (the preview) and then imported in batches, so no single
 # request runs long enough to time out. The checked rows wait here between batches.
 IMPORT_DIR = os.path.join(tempfile.gettempdir(), 'collabo_imports')
@@ -3728,17 +3731,26 @@ def _read_upload_rows(upload):
         for r in it:
             if r is None or not any(c not in (None, '') for c in r):
                 continue
-            rows.append({header[i]: _cell_text(r[i]) for i in range(min(len(header), len(r))) if header[i]})
-            if len(rows) > 20000:
-                raise ValueError('The sheet has too many rows.')
+            # Empty cells are left out: a big Shopify sheet is mostly empty photo rows.
+            row = {header[i]: t for i in range(min(len(header), len(r))) if header[i] and (t := _cell_text(r[i]))}
+            if row:
+                rows.append(row)
+            if len(rows) > MAX_FILE_ROWS:
+                raise ValueError(f'The sheet has more than {MAX_FILE_ROWS:,} rows. Split it into smaller files.')
         return [h for h in header if h], rows
     try:
         text = payload.decode('utf-8-sig')
     except UnicodeDecodeError:
         text = payload.decode('latin-1')
+    del payload
     reader = csv.DictReader(io.StringIO(text))
     header = [(h or '').strip() for h in (reader.fieldnames or [])]
-    rows = [{(k or '').strip(): (v or '') for k, v in r.items()} for r in reader]
+    # Only the cells that hold something, to keep big files small in memory.
+    rows = []
+    for r in reader:
+        rows.append({(k or '').strip(): v for k, v in r.items() if k and isinstance(v, str) and v.strip()})
+        if len(rows) > MAX_FILE_ROWS:
+            raise ValueError(f'The file has more than {MAX_FILE_ROWS:,} rows. Split it into smaller files.')
     return header, rows
 
 
@@ -3841,7 +3853,7 @@ def import_template(request):
         ('9. Save as .xlsx (or export the Products sheet as .csv) and upload it from Bulk Upload. You get a preview first; nothing is saved until you click Import.', False),
         ('10. Products whose name you already have are skipped. A seller\'s new products go live after admin approval.', False),
         ('', False),
-        ('Limits: up to 5,000 products and 10 MB per file. Big files are imported in batches with a progress counter.', False),
+        (f'Limits: up to {MAX_IMPORT_PRODUCTS:,} products and {MAX_IMPORT_MB} MB per file. Big files are imported in batches with a progress counter.', False),
     ]
     for i, (t, bold) in enumerate(lines, start=1):
         c = guide.cell(row=i, column=1, value=t)
@@ -4014,7 +4026,10 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
         rows_of[id(item)] = main
 
         if not title:
-            item.update(status='skipped', reason='Missing title')
+            photos_only = not any(_first_value(r, 'Variant Price', 'Variant SKU', 'Body (HTML)') for r in rows)
+            item.update(status='skipped', reason=(
+                "Only photo rows: no Title, price or SKU (this product's main row is missing from the file)"
+                if photos_only else 'Missing title'))
             continue
         st = (main.get('Status') or 'active').strip().lower()
         if st and st != 'active':
@@ -4148,7 +4163,7 @@ def import_shopify_csv(request):
         if not csv_file.name.lower().endswith(('.csv', '.xlsx')):
             return Response({'error': 'Upload a .xlsx (Excel) or .csv file'}, status=status.HTTP_400_BAD_REQUEST)
         if csv_file.size > MAX_IMPORT_BYTES:
-            return Response({'error': 'File is too large (max 10 MB). Split it into smaller files.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'error': f'File is too large (max {MAX_IMPORT_MB} MB). Split it into smaller files.'}, status=status.HTTP_400_BAD_REQUEST)
 
     # Batch mode: ?offset/limit import that slice of a previewed upload (upload_id).
     offset = limit = None
