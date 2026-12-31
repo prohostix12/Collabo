@@ -3855,6 +3855,35 @@ def import_template(request):
     return resp
 
 
+def _existing_skus(user):
+    """sku (lower case) -> the product that has it, among the products this uploader's new
+    products would sit with: every product for catalog admins, a seller's own otherwise.
+    Counts product SKUs, variant SKUs and SKUs still only written in a product's specifications."""
+    is_admin = user_has_any_permission(user, ('products.create', 'products.manage', 'inventory.create', 'inventory.manage'))
+    products = Product.objects.all() if is_admin else Product.objects.filter(seller=user)
+    found = {}
+
+    def add(sku, pid, name, price, disc, stock, image, where=''):
+        key = (sku or '').strip().lower()
+        if key and key not in found:
+            found[key] = {'existing_id': pid, 'existing_name': name, 'existing_price': str(disc or price),
+                          'existing_stock': stock, 'image': image if image and not image.startswith('data:') else '',
+                          '_where': where}
+
+    fields = ('id', 'name', 'price', 'discount_price', 'stock', 'image')
+    for pid, name, price, disc, stock, image, sku in products.exclude(sku='').order_by('id').values_list(*fields, 'sku'):
+        add(sku, pid, name, price, disc, stock, image)
+    for pid, name, price, disc, stock, image, sku in ProductVariant.objects.filter(product__in=products).exclude(sku='').order_by(
+            'product_id').values_list(*(f'product__{f}' for f in fields), 'sku'):
+        add(sku, pid, name, price, disc, stock, image, ' (one of its variants)')
+    for pid, name, price, disc, stock, image, specs in products.filter(sku='').exclude(specifications=[]).values_list(
+            *fields, 'specifications'):
+        for sp in specs or []:
+            if isinstance(sp, dict) and str(sp.get('name', '')).strip().lower() == 'sku':
+                add(str(sp.get('value') or ''), pid, name, price, disc, stock, image)
+    return found
+
+
 class ImportProblem(ValueError):
     """A file the bulk upload can't use; the message is shown to the uploader."""
 
@@ -3917,6 +3946,26 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
             'image': pimage if pimage and not pimage.startswith('data:') else '',
         })
     seen_titles = set()
+    existing_by_sku = _existing_skus(user)
+    seen_skus = {}  # sku -> line of the file that will add it
+
+    def sku_problem(sku, item):
+        """Marks the item skipped when its SKU is taken; True if so."""
+        key = (sku or '').strip().lower()
+        if not key:
+            return False
+        if key in existing_by_sku:
+            found = dict(existing_by_sku[key])
+            where = found.pop('_where', '')
+            item.update(status='skipped', sku=sku.strip(), **found,
+                        reason=f'SKU "{sku.strip()}" is already used by product #{found["existing_id"]} '
+                               f'"{found["existing_name"]}"{where}')
+            return True
+        if key in seen_skus:
+            item.update(status='skipped', sku=sku.strip(),
+                        reason=f'SKU "{sku.strip()}" is repeated: line {seen_skus[key]} of this file has it (only the first is added)')
+            return True
+        return False
 
     items, to_create, rows_of = [], [], {}
     for handle, rows in groups.items():
@@ -3941,6 +3990,13 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
             if reason:
                 item.update(status='skipped', reason=reason, file_category=(row.get('Category') or '').strip())
                 continue
+            sku = (row.get('SKU') or '').strip() or next(
+                (str(sp.get('value', '')) for sp in fields['specs'] if str(sp.get('name', '')).strip().lower() == 'sku'), '')
+            if sku_problem(sku, item):
+                continue
+            if sku:
+                seen_skus[sku.strip().lower()] = item['line']
+                item['sku'] = sku.strip()
             seen_titles.add(title.lower())
             item.update(category=fields['cat_name'], brand=fields['vendor'], price=str(fields['discount_price'] or fields['price']),
                         stock=fields['stock'], variants=0, images=len(fields['images']), image=fields['image'],
@@ -3972,6 +4028,9 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
             continue
         if title.lower() in seen_titles:
             item.update(status='duplicate', reason='Repeated earlier in this file (only the first is added)')
+            continue
+        file_sku = _first_value(main, 'Variant SKU')
+        if sku_problem(file_sku, item):
             continue
 
         try:
@@ -4037,6 +4096,9 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
 
         vendor = (_first_value(main, 'Vendor') or 'Unknown')[:100]
         seen_titles.add(title.lower())
+        if file_sku:
+            seen_skus[file_sku.strip().lower()] = item['line']
+            item['sku'] = file_sku.strip()
         item.update(category=cat_name, brand=vendor, price=str(discount_price or price), stock=stock, variants=variant_count,
                     images=len(images), image=main_image, file_category=cat_raw, category_how=cat_how, category_from=cat_from)
         to_create.append(dict(title=title[:255], cat_name=cat_name, vendor=vendor, price=price, discount_price=discount_price,

@@ -135,3 +135,65 @@ class BulkUploadReportTests(TestCase):
         self.assertEqual(res.data['created_count'], 3)
         self.assertEqual(Product.objects.get(name='Ice Tray').category, 'Home & Kitchen')
         self.assertEqual(Product.objects.get(name='Thali').category, 'Pooja, Festive & Gifting')
+
+
+class BulkUploadSameSkuTests(TestCase):
+    """A product whose SKU is already in the catalog, or earlier in the file, is skipped."""
+
+    def setUp(self):
+        Category.objects.all().delete()
+        Category.objects.create(name='Home & Kitchen')
+        self.admin = User.objects.create_user(email='admin@example.com', username='admin', password='pass12345!', user_type='admin')
+        UserRole.objects.create(user=self.admin, role=Role.objects.get(slug='product-manager'))
+        self.seller = User.objects.create_user(email='s@example.com', username='s', password='pass12345!', user_type='seller')
+        mk = lambda name, seller, **kw: Product.objects.create(seller=seller, name=name, category='Home & Kitchen',
+                                                               price=50, description='d', **kw)
+        self.mug = mk('Old Mug', self.seller, sku='MUG-1')
+        shirt = mk('Old Shirt', self.seller)
+        from .models import ProductVariant
+        ProductVariant.objects.create(product=shirt, attributes={'Size': 'M'}, price=50, stock=1, sku='SHIRT-M')
+        self.bear = mk('Old Bear', self.seller, specifications=[{'name': 'SKU', 'value': 'bear_old'}])
+        self.client = APIClient()
+
+    def preview(self, user, rows):
+        self.client.force_authenticate(user)
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+        f = SimpleUploadedFile('p.csv', buf.getvalue().encode(), content_type='text/csv')
+        res = self.client.post(reverse('import-shopify-csv'), {'file': f, 'dry_run': 'true'}, format='multipart')
+        self.assertEqual(res.status_code, 200, res.data)
+        return {i['name']: i for i in res.data['items']}
+
+    def row(self, name, sku):
+        return {'Handle': name.lower().replace(' ', '-'), 'Title': name, 'Type': 'Home & Kitchen', 'Variant SKU': sku,
+                'Variant Price': '100', 'Image Src': 'https://example.com/a.jpg'}
+
+    def test_same_sku_as_the_catalog_or_earlier_in_the_file_is_skipped(self):
+        items = self.preview(self.admin, [
+            self.row('New Mug', ' mug-1 '),      # product SKU, other case and spaces
+            self.row('New Shirt', 'SHIRT-M'),     # a variant's SKU
+            self.row('New Bear', 'BEAR_OLD'),     # SKU only in an older product's specifications
+            self.row('Plate A', 'PLATE-9'),
+            self.row('Plate B', 'plate-9'),       # repeats line 5's SKU
+            self.row('Bowl', ''),                 # no SKU: fine
+        ])
+        self.assertEqual({n: i['status'] for n, i in items.items()},
+                         {'New Mug': 'skipped', 'New Shirt': 'skipped', 'New Bear': 'skipped',
+                          'Plate A': 'new', 'Plate B': 'skipped', 'Bowl': 'new'})
+        self.assertIn(f'already used by product #{self.mug.id} "Old Mug"', items['New Mug']['reason'])
+        self.assertEqual(items['New Mug']['existing_id'], self.mug.id)
+        self.assertIn('(one of its variants)', items['New Shirt']['reason'])
+        self.assertIn(f'#{self.bear.id}', items['New Bear']['reason'])
+        self.assertIn('line 5 of this file', items['Plate B']['reason'])
+
+    def test_a_seller_is_only_blocked_by_their_own_skus(self):
+        other = User.objects.create_user(email='o@example.com', username='o', password='pass12345!', user_type='seller')
+        self.assertEqual(self.preview(other, [self.row('New Mug', 'MUG-1')])['New Mug']['status'], 'new')
+        self.assertEqual(self.preview(self.seller, [self.row('New Mug', 'MUG-1')])['New Mug']['status'], 'skipped')
+
+    def test_collabo_template_sku_in_specifications(self):
+        row = {'Product Name': 'New Mug', 'Category': 'Home & Kitchen', 'Price': '100', 'Main Image': 'https://example.com/a.jpg',
+               'Description': 'd', 'Specifications': 'SKU: MUG-1 | Colour: Red'}
+        self.assertEqual(self.preview(self.admin, [row])['New Mug']['status'], 'skipped')
