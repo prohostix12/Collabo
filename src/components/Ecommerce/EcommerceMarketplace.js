@@ -11408,12 +11408,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
       {showBulkUpload && (
         <div className="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={closeBulkUpload}>
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+          {/* Only the body scrolls, inside the rounded box, so its scrollbar (and arrows) isn't clipped by the corners. */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden pb-3" onClick={(e) => e.stopPropagation()}>
+            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
               <h3 className="font-black text-sm dark:text-white flex items-center gap-2"><Upload className="w-4 h-4 text-orange-500" /> Bulk upload products (Excel / CSV)</h3>
-              <button onClick={closeBulkUpload} className="text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>
+              <button onClick={closeBulkUpload} aria-label="Close" className="text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>
             </div>
-            <div className="p-5 space-y-4 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-2 space-y-4 text-xs">
               <p className="text-slate-500 dark:text-slate-400 font-semibold leading-relaxed">
                 Download the inventory template, add your products under its headings (Shopify product export layout: Handle, Title, Body (HTML), Type = category, Variant Price, Variant Inventory Qty, Image Src; extra photos go on extra rows with the same Handle), then upload it here. Products go into your existing categories; no new categories are created. Products that already exist (same name) are skipped.
               </p>

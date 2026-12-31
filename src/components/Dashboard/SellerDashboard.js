@@ -3606,12 +3606,13 @@ const SellerDashboard = () => {
       {/* Bulk upload modal */}
       {showBulk && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={closeBulk}>
-          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 max-w-2xl w-full max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-700">
+          {/* Only the body scrolls, inside the rounded box, so its scrollbar (and arrows) isn't clipped by the corners. */}
+          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden pb-3" onClick={(e) => e.stopPropagation()}>
+            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-700">
               <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2"><Upload className="w-4 h-4 text-orange-500" /> Bulk upload products</h2>
-              <button onClick={closeBulk} className="text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
+              <button onClick={closeBulk} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
             </div>
-            <div className="p-5 space-y-4 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-2 space-y-4 text-xs">
               <div className="rounded-xl bg-orange-50 dark:bg-orange-900/20 border border-orange-100 dark:border-orange-800 p-4 space-y-3">
                 <p className="font-semibold text-gray-700 dark:text-gray-200 leading-relaxed">
                   1. Download the template, 2. fill in one row per product with the same details as the Add Product form (name, category, price, sale price, stock, photo links, description, delivery, highlights, specifications and more), 3. upload it here. You will see a preview before anything is saved.
