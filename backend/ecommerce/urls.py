@@ -14,7 +14,7 @@ from .views import (
     AdminAnalyticsView, create_razorpay_order, verify_razorpay_payment, razorpay_webhook,
     BroadcastOfferView,
     upload_influencer_media, list_influencer_media, delete_influencer_media,
-    import_shopify_csv, import_template,
+    import_shopify_csv, import_template, import_report,
     SellerStorefrontView, seller_reviews,
     SellerEarningsView, seller_withdraw, SellerPayoutHistoryView, SellerProductAnalyticsView, SellerOrdersView,
     AdminPayoutListView, admin_process_payout,
@@ -74,6 +74,7 @@ urlpatterns = [
     path('influencer-media/<int:media_id>/delete/', delete_influencer_media, name='delete-influencer-media'),
     path('product-thumb/<int:product_id>/', product_thumb, name='product-thumb'),
     path('products/import-csv/', import_shopify_csv, name='import-shopify-csv'),
+    path('products/import-report/', import_report, name='import-report'),
     path('products/import-template/', import_template, name='import-product-template'),
     # Seller storefront & reviews
     path('sellers/<int:seller_id>/storefront/', SellerStorefrontView.as_view(), name='seller-storefront'),

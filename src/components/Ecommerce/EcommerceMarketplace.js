@@ -33,6 +33,7 @@ import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, downlo
 import { EMPTY_CODES, InventoryCodeFields, codesOf } from '../Dashboard/InventoryImport';
 import WeeklyBestDealsSection from './WeeklyBestDealsSection';
 import KoreanFavoritesPicker from './KoreanFavoritesPicker';
+import { BulkReport, categoryNote } from '../Dashboard/BulkUploadReport';
 import DiscoverySections from './DiscoverySections';
 import SponsoredProducts from '../Ads/SponsoredProducts';
 import { getRoundedCategoryIcon } from './CategoryIcons';
@@ -11477,7 +11478,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           <div className="font-bold text-slate-700 dark:text-slate-200 truncate">{it.name || it.handle}</div>
                           <div className="text-[10px] text-slate-400 font-semibold truncate">
                             {it.status === 'new' || it.status === 'created'
-                              ? `${it.category}${it.file_category && it.file_category.toLowerCase() !== it.category.toLowerCase() ? ` (file says "${it.file_category}")` : ''} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
+                              ? `${it.category}${categoryNote(it)} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
                               : it.status === 'duplicate' && it.existing_id
                                 ? `Already in your catalog as "${it.existing_name}" (ID ${it.existing_id}) · ₹${it.existing_price} · stock ${it.existing_stock} · left unchanged`
                                 : it.reason}
@@ -11486,6 +11487,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       </div>
                     ))}
                   </div>
+                  <BulkReport preview={bulkPreview} defaultStock={bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0))} defaultCategory={bulkCategory} />
                   {!isAdminUser && (bulkPreview.new_count > 0) && (
                     <p className="text-[11px] font-semibold text-amber-600">Your products will appear in the shop after an admin approves them.</p>
                   )}

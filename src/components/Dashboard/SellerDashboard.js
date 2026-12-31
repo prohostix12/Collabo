@@ -12,6 +12,7 @@ import {
   ResponsiveContainer, ComposedChart, Area, Line, Bar, BarChart, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from 'recharts';
+import { BulkReport, categoryNote } from './BulkUploadReport';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../contexts/AuthContext';
@@ -3671,7 +3672,7 @@ const SellerDashboard = () => {
                           <div className="font-semibold text-gray-700 dark:text-gray-200 truncate">{it.name || it.handle}</div>
                           <div className="text-[10px] text-gray-400 font-medium whitespace-normal">
                             {it.status === 'new' || it.status === 'created'
-                              ? `${it.category} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
+                              ? `${it.category}${categoryNote(it)} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
                               : it.status === 'duplicate' && it.existing_id
                                 ? `Already in your products as "${it.existing_name}" (ID ${it.existing_id}) · left unchanged`
                                 : it.reason}
@@ -3680,6 +3681,7 @@ const SellerDashboard = () => {
                       </div>
                     ))}
                   </div>
+                  <BulkReport preview={bulkPreview} defaultStock={bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0))} />
                   {bulkPreview.new_count > 0 && bulkPreview.dry_run && (
                     <p className="text-[11px] font-medium text-amber-600">New products are reviewed by our team before they go live.</p>
                   )}

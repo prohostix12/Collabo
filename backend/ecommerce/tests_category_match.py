@@ -1,0 +1,137 @@
+import csv
+import io
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+from rest_framework.test import APIClient
+
+from accounts.rbac_models import Role, UserRole
+from .category_match import CategoryMatcher
+from .models import Category, Product
+
+User = get_user_model()
+
+SITE = ['Home & Kitchen', 'Bath, Cleaning & Laundry', 'Beauty & Personal Care', 'Car Accessories', 'Jewellery & Watches',
+        'Pooja, Festive & Gifting', 'Stationery & Office', 'Water Bottle']
+
+
+class CategoryMatcherTests(SimpleTestCase):
+    def setUp(self):
+        self.m = CategoryMatcher(SITE)
+
+    def test_exact_ignores_case_and_and_and_plurals(self):
+        self.assertEqual(self.m.match(['home and kitchen']), ('Home & Kitchen', 'exact', 'home and kitchen'))
+        self.assertEqual(self.m.match(['Water Bottles'])[:2], ('Water Bottle', 'exact'))
+
+    def test_small_spelling_mistakes_are_corrected(self):
+        for typo, right in (('Home & Kichen', 'Home & Kitchen'), ('Jewelery & Watches', 'Jewellery & Watches'),
+                            ('Stationary & Office', 'Stationery & Office'), ('Car Accesories', 'Car Accessories')):
+            self.assertEqual(self.m.match([typo], type_text=typo)[:2], (right, 'spelling'), typo)
+
+    def test_different_words_are_not_a_spelling_mistake(self):
+        # "hair" is not a typo of "car": goes by keyword to beauty instead.
+        self.assertEqual(self.m.match(['Hair Accessories'], type_text='Hair Accessories')[:2], ('Beauty & Personal Care', 'keyword'))
+
+    def test_shopify_path_maps_to_a_main_category_longest_start_wins(self):
+        path = 'Home & Garden > Kitchen & Dining > Kitchen Tools & Utensils > Ice Cube Trays'
+        self.assertEqual(self.m.match(['Ice Cube Tray', 'Ice Cube Trays'], taxonomy=path, type_text='Ice Cube Tray')[:2],
+                         ('Home & Kitchen', 'shopify'))
+        laundry = 'Home & Garden > Household Supplies > Laundry Supplies > Lint Removers'
+        self.assertEqual(self.m.match([], taxonomy=laundry)[:2], ('Bath, Cleaning & Laundry', 'shopify'))
+
+    def test_keywords_in_type_then_title(self):
+        self.assertEqual(self.m.match(['Pooja Items'], type_text='Pooja Items')[:2], ('Pooja, Festive & Gifting', 'keyword'))
+        self.assertEqual(self.m.match(['Uncategorized'], taxonomy='Uncategorized', type_text='Misc',
+                                      title='Kids Steel Lunch Box')[:2], ('Home & Kitchen', 'keyword'))
+
+    def test_rules_for_categories_not_on_the_site_are_ignored_then_default(self):
+        m = CategoryMatcher(['Toys'], default_category='Toys')
+        self.assertEqual(m.match(['Lunch Box'], type_text='Lunch Box', title='Lunch Box')[:2], ('Toys', 'default'))
+        self.assertEqual(CategoryMatcher(['Toys']).match(['Lunch Box'], type_text='Lunch Box'), (None, '', ''))
+
+
+class BulkUploadReportTests(TestCase):
+    def setUp(self):
+        Category.objects.all().delete()
+        for name in SITE:
+            Category.objects.create(name=name)
+        self.admin = User.objects.create_user(email='admin@example.com', username='admin', password='pass12345!', user_type='admin')
+        UserRole.objects.create(user=self.admin, role=Role.objects.get(slug='product-manager'))
+        Product.objects.create(seller=self.admin, name='Old Bottle', category='Water Bottle', price=50, description='d')
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def rows(self):
+        def row(name, type_='', category='', **kw):
+            return {'Handle': name.lower().replace(' ', '-'), 'Title': name, 'Type': type_, 'Product Category': category,
+                    'Variant Price': '100', 'Image Src': 'https://example.com/a.jpg', 'Vendor': 'V', **kw}
+        return [
+            row('Ice Tray', 'Ice Cube Tray', 'Home & Garden > Kitchen & Dining > Kitchen Tools & Utensils > Ice Cube Trays'),
+            row('Thali', 'Pooja Items', 'Uncategorized'),
+            row('Typo Mug', 'Home & Kichen'),
+            row('Old Bottle', 'Water Bottle'),
+            row('Mystery', 'Zzz', 'Uncategorized'),
+            row('Free', 'Home & Kitchen', **{'Variant Price': '0'}),
+        ]
+
+    def preview(self, rows, **extra):
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+        f = SimpleUploadedFile('p.csv', buf.getvalue().encode(), content_type='text/csv')
+        return self.client.post(reverse('import-shopify-csv'), {'file': f, 'dry_run': 'true', **extra}, format='multipart')
+
+    def report(self, check_id, **params):
+        res = self.client.get(reverse('import-report'), {'check_id': check_id, **params})
+        self.assertEqual(res.status_code, 200, getattr(res, 'data', ''))
+        rows = list(csv.DictReader(io.StringIO(res.content.decode('utf-8-sig'))))
+        return [r for r in rows if r['Result']]
+
+    def test_preview_finds_categories_and_says_how(self):
+        res = self.preview(self.rows())
+        self.assertEqual(res.status_code, 200, res.data)
+        by_name = {i['name']: i for i in res.data['items']}
+        self.assertEqual((by_name['Ice Tray']['category'], by_name['Ice Tray']['category_how']), ('Home & Kitchen', 'shopify'))
+        self.assertEqual((by_name['Thali']['category'], by_name['Thali']['category_how']), ('Pooja, Festive & Gifting', 'keyword'))
+        self.assertEqual((by_name['Typo Mug']['category'], by_name['Typo Mug']['category_how']), ('Home & Kitchen', 'spelling'))
+        self.assertEqual(by_name['Old Bottle']['status'], 'duplicate')
+        self.assertEqual([by_name[n]['status'] for n in ('Mystery', 'Free')], ['skipped', 'skipped'])
+        self.assertEqual(res.data['category_matches'], {'shopify': 1, 'keyword': 1, 'spelling': 1})
+        self.assertEqual(res.data['upload_id'], res.data['check_id'])
+
+    def test_report_lists_skipped_and_existing_with_reasons_and_file_columns(self):
+        check_id = self.preview(self.rows()).data['check_id']
+        rows = self.report(check_id)
+        self.assertEqual([(r['Product name'], r['Result']) for r in rows],
+                         [('Mystery', 'Skipped'), ('Free', 'Skipped'), ('Old Bottle', 'Already exists')])
+        self.assertIn('No existing category matches "Zzz"', rows[0]['Reason'])
+        self.assertIn('Invalid price', rows[1]['Reason'])
+        self.assertEqual((rows[2]['Existing product name'], rows[2]['Line in file']), ('Old Bottle', '5'))
+        self.assertEqual(rows[0]['Handle'], 'mystery')  # the file's own columns follow
+        full = self.report(check_id, kind='all')
+        self.assertEqual(len(full), 6)
+        ice = next(r for r in full if r['Product name'] == 'Ice Tray')
+        self.assertEqual((ice['Category used'], ice['How the category was found']), ('Home & Kitchen', 'From Shopify category'))
+        # With a default category, the unmatched product is no longer skipped.
+        rows = self.report(check_id, default_category='Home & Kitchen')
+        self.assertEqual([r['Product name'] for r in rows], ['Free', 'Old Bottle'])
+
+    def test_report_works_when_nothing_is_new_and_only_for_the_uploader(self):
+        res = self.preview([self.rows()[3]])
+        self.assertEqual(res.data['new_count'], 0)
+        self.assertNotIn('upload_id', res.data)
+        self.assertEqual([r['Result'] for r in self.report(res.data['check_id'])], ['Already exists'])
+        self.client.force_authenticate(User.objects.create_user(
+            email='s@example.com', username='s', password='pass12345!', user_type='seller'))
+        self.assertEqual(self.client.get(reverse('import-report'), {'check_id': res.data['check_id']}).status_code, 400)
+
+    def test_batched_import_uses_the_same_matching(self):
+        preview = self.preview(self.rows()).data
+        res = self.client.post(reverse('import-shopify-csv'), {'upload_id': preview['upload_id'], 'offset': 0, 'limit': 50}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['created_count'], 3)
+        self.assertEqual(Product.objects.get(name='Ice Tray').category, 'Home & Kitchen')
+        self.assertEqual(Product.objects.get(name='Thali').category, 'Pooja, Festive & Gifting')

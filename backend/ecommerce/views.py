@@ -12,6 +12,7 @@ import logging
 import tempfile
 import time
 import uuid
+from collections import Counter
 
 logger = logging.getLogger(__name__)
 from decimal import Decimal, InvalidOperation
@@ -35,6 +36,7 @@ from accounts.rbac import (
     require_rbac_permission,
     user_has_any_permission,
 )
+from .category_match import CategoryMatcher, category_key, HOW_LABELS
 from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog, InventoryImportChange
 from django.http import FileResponse
 from .branding import collabo_q, is_catalog_admin
@@ -3501,23 +3503,7 @@ def _first_value(row, *names):
     return ''
 
 
-def _category_key(name):
-    """Spelling-tolerant form of a category name, so 'Toy' finds 'Toys' and
-    'Home and Kitchen' finds 'Home & Kitchen'."""
-    words = re.findall(r'\w+', re.sub(r"['\u2019]", '', name.lower()))
-    out = []
-    for w in words:
-        if w == 'and':
-            continue
-        if len(w) > 3:
-            if w.endswith('ies'):
-                w = w[:-3] + 'y'
-            elif re.search(r'(ch|sh|x|ss|zz)es$', w):
-                w = w[:-2]
-            elif w.endswith('s') and not w.endswith('ss'):
-                w = w[:-1]
-        out.append(w)
-    return ' '.join(sorted(out))
+_category_key = category_key  # kept for older callers
 
 
 def _match_category(names, existing_categories, categories_by_key):
@@ -3624,6 +3610,7 @@ def _is_web_link(u):
 
 def _collabo_product(row, find_category, default_stock):
     """Check one row of the Collabo template with the same rules as the Add Product form.
+    find_category(text) gives (category, how, from) like CategoryMatcher.match.
     Returns (fields for Product, None) or (None, reason the row is skipped)."""
     def cell(name):
         return (row.get(name) or '').strip()
@@ -3647,11 +3634,12 @@ def _collabo_product(row, find_category, default_stock):
             discount_price = sale
 
     cat_raw = cell('Category')
-    cat_name = find_category([cat_raw] if cat_raw else [])
+    cat_name, cat_how, cat_from = find_category(cat_raw)
     if not cat_name:
         if not cat_raw:
             return None, 'Missing Category'
-        return None, f'Category "{cat_raw}" does not exist. Pick one from the Category dropdown in the template.'
+        return None, (f'No existing category matches "{cat_raw}" (checked spelling and keywords). '
+                      'Pick one from the Category dropdown in the template, or choose a category for these products in the upload box.')
 
     main_image = cell('Main Image')
     if not main_image:
@@ -3699,7 +3687,7 @@ def _collabo_product(row, find_category, default_stock):
             qa.append({'q': q, 'a': a})
 
     return dict(
-        cat_name=cat_name, vendor=cell('Brand')[:100], price=price, discount_price=discount_price,
+        cat_name=cat_name, cat_how=cat_how, cat_from=cat_from, vendor=cell('Brand')[:100], price=price, discount_price=discount_price,
         description=description, stock=stock, delivery=cell('Delivery Estimate')[:255] or 'Free delivery by Tomorrow',
         image=main_image, images=images, specs=specs, highlights=_split_items(cell('Highlights'))[:20],
         offers=_split_items(cell('Offers'))[:20], seller_info=cell('Seller Info & Policy'), qa=qa,
@@ -3867,6 +3855,199 @@ def import_template(request):
     return resp
 
 
+class ImportProblem(ValueError):
+    """A file the bulk upload can't use; the message is shown to the uploader."""
+
+
+def _analyse_import(user, header, file_rows, default_stock=None, default_category='', offset=None, limit=None):
+    """Check every product of an upload file (or the slice offset:offset+limit) without
+    saving anything. Each item says what will happen to that product and why; to_create
+    holds the fields of the products to add. Raises ImportProblem for an unusable file."""
+    matcher = CategoryMatcher(Category.objects.values_list('name', flat=True))
+    raw_category = str(default_category or '').strip()
+    if raw_category:
+        matcher.default_category = matcher.by_lower.get(raw_category.lower())
+        if not matcher.default_category:
+            raise ImportProblem(f'Category "{raw_category}" does not exist')
+
+    header_names = {h.lower() for h in header}
+    lines = {}  # group -> its first line in the file (the header is line 1)
+    if 'product name' in header_names:
+        file_format = 'collabo'
+        missing = [h for h in TEMPLATE_HEADERS if h in TEMPLATE_REQUIRED and h.lower() not in header_names]
+        if missing:
+            raise ImportProblem('Missing column(s): ' + ', '.join(missing) + '. Download the template again and keep its headings.')
+        # One product per row. The sample row from the template is never imported.
+        groups = {}
+        for i, row in enumerate(map(_canonical_template_row, file_rows), start=1):
+            if (row.get('Product Name') or '').strip().startswith(TEMPLATE_EXAMPLE_PREFIX):
+                continue
+            groups[f'Product #{i}'] = [row]
+            lines[f'Product #{i}'] = i + 1
+    elif 'Handle' in header:
+        file_format = 'shopify'
+        # One product spans several rows (extra images / variants share the Handle).
+        groups = {}
+        for i, row in enumerate(file_rows, start=2):
+            handle = (row.get('Handle') or '').strip()
+            if not handle or handle.lower().startswith('example-'):
+                continue  # blank line, or the example product from the template
+            groups.setdefault(handle, []).append(row)
+            lines.setdefault(handle, i)
+    else:
+        raise ImportProblem('Columns not recognised. Download the template from Bulk Upload and fill it in.')
+
+    if not groups:
+        raise ImportProblem('No products found in the file. Add your products in the rows under the headings, then upload again.')
+    if len(groups) > MAX_IMPORT_PRODUCTS:
+        raise ImportProblem(f'Too many products ({len(groups)}). Upload at most {MAX_IMPORT_PRODUCTS:,} at a time.')
+    total_groups = len(groups)
+    next_offset = None
+    if offset is not None:
+        groups = dict(list(groups.items())[offset:offset + limit])
+        next_offset = offset + limit if offset + limit < total_groups else None
+
+    # name -> the product you already have, so the preview can say which one matched
+    existing_by_title = {}
+    for pid, pname, pprice, pdisc, pstock, pimage in Product.objects.filter(seller=user).order_by('id').values_list(
+            'id', 'name', 'price', 'discount_price', 'stock', 'image'):
+        existing_by_title.setdefault(pname.lower(), {
+            'existing_id': pid, 'existing_name': pname, 'existing_price': str(pdisc or pprice),
+            'existing_stock': pstock,
+            'image': pimage if pimage and not pimage.startswith('data:') else '',
+        })
+    seen_titles = set()
+
+    items, to_create, rows_of = [], [], {}
+    for handle, rows in groups.items():
+        if file_format == 'collabo':
+            row = rows[0]
+            title = ' '.join((row.get('Product Name') or '').replace('\xa0', ' ').split())
+            item = {'handle': handle, 'line': lines.get(handle), 'name': title[:255], 'status': 'new', 'reason': ''}
+            items.append(item)
+            rows_of[id(item)] = row
+            if not title:
+                item.update(status='skipped', reason='Missing Product Name')
+                continue
+            if title.lower() in existing_by_title:
+                item.update(status='duplicate', reason='A product with this name already exists',
+                            **existing_by_title[title.lower()])
+                continue
+            if title.lower() in seen_titles:
+                item.update(status='duplicate', reason='Repeated earlier in this file (only the first is added)')
+                continue
+            fields, reason = _collabo_product(row, lambda cat: matcher.match([cat], taxonomy=cat, type_text=cat, title=title),
+                                              default_stock)
+            if reason:
+                item.update(status='skipped', reason=reason, file_category=(row.get('Category') or '').strip())
+                continue
+            seen_titles.add(title.lower())
+            item.update(category=fields['cat_name'], brand=fields['vendor'], price=str(fields['discount_price'] or fields['price']),
+                        stock=fields['stock'], variants=0, images=len(fields['images']), image=fields['image'],
+                        file_category=(row.get('Category') or '').strip(), category_how=fields['cat_how'],
+                        category_from=fields['cat_from'])
+            to_create.append(dict(title=title[:255], item=item, **fields))
+            continue
+
+        main = next((r for r in rows if (r.get('Title') or '').strip()), rows[0])
+        variant_count = len({(r.get('Option1 Value') or '').strip() for r in rows if (r.get('Option1 Value') or '').strip()})
+        title = ' '.join((main.get('Title') or '').replace('\xa0', ' ').split())
+        item = {'handle': handle, 'line': lines.get(handle), 'name': title[:255], 'status': 'new', 'reason': ''}
+        items.append(item)
+        rows_of[id(item)] = main
+
+        if not title:
+            item.update(status='skipped', reason='Missing title')
+            continue
+        st = (main.get('Status') or 'active').strip().lower()
+        if st and st != 'active':
+            item.update(status='skipped', reason=f'Status is "{st}" (only active products are imported)')
+            continue
+        if (main.get('Published') or '').strip().upper() == 'FALSE':
+            item.update(status='skipped', reason='Not published')
+            continue
+        if title.lower() in existing_by_title:
+            item.update(status='duplicate', reason='A product with this name already exists',
+                        **existing_by_title[title.lower()])
+            continue
+        if title.lower() in seen_titles:
+            item.update(status='duplicate', reason='Repeated earlier in this file (only the first is added)')
+            continue
+
+        try:
+            price = Decimal(_first_value(main, 'Variant Price') or '0')
+        except (InvalidOperation, ValueError):
+            price = Decimal('0')
+        if price <= 0:
+            item.update(status='skipped', reason=f'Invalid price "{_first_value(main, "Variant Price")}"')
+            continue
+        discount_price = None
+        try:
+            compare = Decimal(_first_value(main, 'Variant Compare At Price') or '0')
+            if compare > price:
+                discount_price, price = price, compare
+        except (InvalidOperation, ValueError):
+            pass
+
+        cat_names = _shopify_category_names(main)
+        cat_raw = cat_names[0] if cat_names else ''
+        cat_name, cat_how, cat_from = matcher.match(
+            cat_names, taxonomy=_first_value(main, 'Product Category', 'Standardized Product Type'),
+            type_text=_first_value(main, 'Type', 'Custom Product Type'), title=title)
+        if not cat_name:
+            item.update(status='skipped', file_category=cat_raw,
+                        reason=(f'No existing category matches "{cat_raw}" (checked spelling, the Shopify category and keywords). '
+                                f'Choose a category for these products in the upload box, or put a site category in the Type column.'
+                                if cat_raw else 'Missing category (Type column)'))
+            continue
+
+        try:
+            file_stock = max(0, int(float(_first_value(main, 'Variant Inventory Qty') or '0')))
+        except (ValueError, TypeError):
+            file_stock = 0
+        stock = default_stock if (file_stock == 0 and default_stock is not None) else file_stock
+
+        images = []
+        for r in rows:
+            for col in ('Image Src', 'Variant Image'):
+                u = (r.get(col) or '').strip()
+                if u and u not in images:
+                    images.append(u)
+        main_image = (_first_value(main, 'Image Src') or (images[0] if images else ''))
+        extra_images = [u for u in images if u != main_image][:9]
+
+        try:
+            weight = int(float(_first_value(main, 'Variant Grams') or '0'))
+        except (ValueError, TypeError):
+            weight = 0
+        delivery = (_first_value(main, '_delivery') or
+                    ('Standard delivery in 5-7 days' if weight > 5000
+                     else 'Free delivery in 3-5 days' if weight > 1000
+                     else 'Free delivery by Tomorrow'))
+        highlights = [h.strip() for h in _first_value(main, '_highlights').split('|') if h.strip()][:10]
+        try:
+            ship_charge = max(Decimal('0'), Decimal(_first_value(main, '_shipping') or '0'))
+        except (InvalidOperation, ValueError):
+            ship_charge = Decimal('0')
+        specs = []
+        for label, value in (('SKU', _first_value(main, 'Variant SKU')), ('Weight', f'{weight}g' if weight else ''),
+                             ('Barcode', _first_value(main, 'Variant Barcode'))):
+            if value:
+                specs.append({'name': label, 'value': value})
+
+        vendor = (_first_value(main, 'Vendor') or 'Unknown')[:100]
+        seen_titles.add(title.lower())
+        item.update(category=cat_name, brand=vendor, price=str(discount_price or price), stock=stock, variants=variant_count,
+                    images=len(images), image=main_image, file_category=cat_raw, category_how=cat_how, category_from=cat_from)
+        to_create.append(dict(title=title[:255], cat_name=cat_name, vendor=vendor, price=price, discount_price=discount_price,
+                              description=_strip_html(main.get('Body (HTML)') or '') or title, stock=stock, delivery=delivery,
+                              image=main_image, images=extra_images, specs=specs, item=item,
+                              highlights=highlights, return_policy=_first_value(main, '_return_policy'), ship_charge=ship_charge))
+
+    return {'file_format': file_format, 'items': items, 'to_create': to_create, 'rows_of': rows_of,
+            'total_groups': total_groups, 'next_offset': next_offset}
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def import_shopify_csv(request):
@@ -3934,188 +4115,12 @@ def import_shopify_csv(request):
         except ValueError as e:
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
-    existing_categories, categories_by_key = {}, {}
-    for name in Category.objects.values_list('name', flat=True):
-        existing_categories[name.lower()] = name
-        categories_by_key.setdefault(_category_key(name), name)
-
-    default_category = None
-    raw_category = str(request.data.get('default_category', '')).strip()
-    if raw_category:
-        default_category = existing_categories.get(raw_category.lower())
-        if not default_category:
-            return Response({'error': f'Category "{raw_category}" does not exist'}, status=status.HTTP_400_BAD_REQUEST)
-
-    def find_category(names):
-        return _match_category(names, existing_categories, categories_by_key) or default_category
-
-    header_names = {h.lower() for h in header}
-    if 'product name' in header_names:
-        file_format = 'collabo'
-        missing = [h for h in TEMPLATE_HEADERS if h in TEMPLATE_REQUIRED and h.lower() not in header_names]
-        if missing:
-            return Response({'error': 'Missing column(s): ' + ', '.join(missing) + '. Download the template again and keep its headings.'},
-                            status=status.HTTP_400_BAD_REQUEST)
-        # One product per row. The sample row from the template is never imported.
-        groups = {}
-        for i, row in enumerate(map(_canonical_template_row, file_rows), start=1):
-            if (row.get('Product Name') or '').strip().startswith(TEMPLATE_EXAMPLE_PREFIX):
-                continue
-            groups[f'Product #{i}'] = [row]
-    elif 'Handle' in header:
-        file_format = 'shopify'
-        # One product spans several rows (extra images / variants share the Handle).
-        groups = {}
-        for row in file_rows:
-            handle = (row.get('Handle') or '').strip()
-            if not handle or handle.lower().startswith('example-'):
-                continue  # blank line, or the example product from the template
-            groups.setdefault(handle, []).append(row)
-    else:
-        return Response({'error': 'Columns not recognised. Download the template from Bulk Upload and fill it in.'},
-                        status=status.HTTP_400_BAD_REQUEST)
-
-    if not groups:
-        return Response({'error': 'No products found in the file. Add your products in the rows under the headings, then upload again.'},
-                        status=status.HTTP_400_BAD_REQUEST)
-    if len(groups) > MAX_IMPORT_PRODUCTS:
-        return Response({'error': f'Too many products ({len(groups)}). Upload at most {MAX_IMPORT_PRODUCTS:,} at a time.'},
-                        status=status.HTTP_400_BAD_REQUEST)
-    total_groups = len(groups)
-    next_offset = None
-    if offset is not None:
-        groups = dict(list(groups.items())[offset:offset + limit])
-        next_offset = offset + limit if offset + limit < total_groups else None
-
-    # name -> the product you already have, so the preview can say which one matched
-    existing_by_title = {}
-    for pid, pname, pprice, pdisc, pstock, pimage in Product.objects.filter(seller=user).order_by('id').values_list(
-            'id', 'name', 'price', 'discount_price', 'stock', 'image'):
-        existing_by_title.setdefault(pname.lower(), {
-            'existing_id': pid, 'existing_name': pname, 'existing_price': str(pdisc or pprice),
-            'existing_stock': pstock,
-            'image': pimage if pimage and not pimage.startswith('data:') else '',
-        })
-    seen_titles = set()
-
-    items, to_create = [], []
-    for handle, rows in groups.items():
-        if file_format == 'collabo':
-            row = rows[0]
-            title = ' '.join((row.get('Product Name') or '').replace('\xa0', ' ').split())
-            item = {'handle': handle, 'name': title[:255], 'status': 'new', 'reason': ''}
-            items.append(item)
-            if not title:
-                item.update(status='skipped', reason='Missing Product Name')
-                continue
-            if title.lower() in existing_by_title:
-                item.update(status='duplicate', reason='A product with this name already exists',
-                            **existing_by_title[title.lower()])
-                continue
-            if title.lower() in seen_titles:
-                item.update(status='duplicate', reason='Repeated earlier in this file (only the first is added)')
-                continue
-            fields, reason = _collabo_product(row, find_category, default_stock)
-            if reason:
-                item.update(status='skipped', reason=reason)
-                continue
-            seen_titles.add(title.lower())
-            item.update(category=fields['cat_name'], brand=fields['vendor'], price=str(fields['discount_price'] or fields['price']),
-                        stock=fields['stock'], variants=0, images=len(fields['images']), image=fields['image'],
-                        file_category=(row.get('Category') or '').strip())
-            to_create.append(dict(title=title[:255], item=item, **fields))
-            continue
-
-        main = next((r for r in rows if (r.get('Title') or '').strip()), rows[0])
-        variant_count = len({(r.get('Option1 Value') or '').strip() for r in rows if (r.get('Option1 Value') or '').strip()})
-        title = ' '.join((main.get('Title') or '').replace('\xa0', ' ').split())
-        item = {'handle': handle, 'name': title[:255], 'status': 'new', 'reason': ''}
-        items.append(item)
-
-        if not title:
-            item.update(status='skipped', reason='Missing title')
-            continue
-        st = (main.get('Status') or 'active').strip().lower()
-        if st and st != 'active':
-            item.update(status='skipped', reason=f'Status is "{st}" (only active products are imported)')
-            continue
-        if (main.get('Published') or '').strip().upper() == 'FALSE':
-            item.update(status='skipped', reason='Not published')
-            continue
-        if title.lower() in existing_by_title:
-            item.update(status='duplicate', reason='A product with this name already exists',
-                        **existing_by_title[title.lower()])
-            continue
-        if title.lower() in seen_titles:
-            item.update(status='duplicate', reason='Repeated earlier in this file (only the first is added)')
-            continue
-
-        try:
-            price = Decimal(_first_value(main, 'Variant Price') or '0')
-        except (InvalidOperation, ValueError):
-            price = Decimal('0')
-        if price <= 0:
-            item.update(status='skipped', reason=f'Invalid price "{_first_value(main, "Variant Price")}"')
-            continue
-        discount_price = None
-        try:
-            compare = Decimal(_first_value(main, 'Variant Compare At Price') or '0')
-            if compare > price:
-                discount_price, price = price, compare
-        except (InvalidOperation, ValueError):
-            pass
-
-        cat_names = _shopify_category_names(main)
-        cat_raw = cat_names[0] if cat_names else ''
-        cat_name = find_category(cat_names)
-        if not cat_name:
-            item.update(status='skipped', reason=(f'Category "{cat_raw}" does not exist. Use an existing category name in the Type column.'
-                                                  if cat_raw else 'Missing category (Type column)'))
-            continue
-
-        try:
-            file_stock = max(0, int(float(_first_value(main, 'Variant Inventory Qty') or '0')))
-        except (ValueError, TypeError):
-            file_stock = 0
-        stock = default_stock if (file_stock == 0 and default_stock is not None) else file_stock
-
-        images = []
-        for r in rows:
-            for col in ('Image Src', 'Variant Image'):
-                u = (r.get(col) or '').strip()
-                if u and u not in images:
-                    images.append(u)
-        main_image = (_first_value(main, 'Image Src') or (images[0] if images else ''))
-        extra_images = [u for u in images if u != main_image][:9]
-
-        try:
-            weight = int(float(_first_value(main, 'Variant Grams') or '0'))
-        except (ValueError, TypeError):
-            weight = 0
-        delivery = (_first_value(main, '_delivery') or
-                    ('Standard delivery in 5-7 days' if weight > 5000
-                     else 'Free delivery in 3-5 days' if weight > 1000
-                     else 'Free delivery by Tomorrow'))
-        highlights = [h.strip() for h in _first_value(main, '_highlights').split('|') if h.strip()][:10]
-        try:
-            ship_charge = max(Decimal('0'), Decimal(_first_value(main, '_shipping') or '0'))
-        except (InvalidOperation, ValueError):
-            ship_charge = Decimal('0')
-        specs = []
-        for label, value in (('SKU', _first_value(main, 'Variant SKU')), ('Weight', f'{weight}g' if weight else ''),
-                             ('Barcode', _first_value(main, 'Variant Barcode'))):
-            if value:
-                specs.append({'name': label, 'value': value})
-
-        vendor = (_first_value(main, 'Vendor') or 'Unknown')[:100]
-        seen_titles.add(title.lower())
-        item.update(category=cat_name, brand=vendor, price=str(discount_price or price), stock=stock, variants=variant_count,
-                    images=len(images), image=main_image, file_category=cat_raw)
-        to_create.append(dict(title=title[:255], cat_name=cat_name, vendor=vendor, price=price, discount_price=discount_price,
-                              description=_strip_html(main.get('Body (HTML)') or '') or title, stock=stock, delivery=delivery,
-                              image=main_image, images=extra_images, specs=specs, item=item,
-                              highlights=highlights, return_policy=_first_value(main, '_return_policy'), ship_charge=ship_charge))
-
+    try:
+        plan = _analyse_import(user, header, file_rows, default_stock, request.data.get('default_category', ''), offset, limit)
+    except ImportProblem as e:
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+    file_format, items, to_create = plan['file_format'], plan['items'], plan['to_create']
+    total_groups, next_offset = plan['total_groups'], plan['next_offset']
     new_count = len(to_create)
     summary = {
         'total': len(items),
@@ -4127,10 +4132,16 @@ def import_shopify_csv(request):
 
     summary.update(total_groups=total_groups, offset=offset, next_offset=next_offset)
     if dry_run:
-        # Keep the checked rows so the import can follow in batches without sending the file again.
-        if not stored and new_count:
-            summary['upload_id'] = _save_import(user, header, file_rows)
-            summary['batch_size'] = 200
+        # Keep the checked rows so the import can follow in batches without sending the file
+        # again (upload_id, only when there is something to add), and so the skipped and
+        # already-existing products can be downloaded (check_id, always).
+        if not stored:
+            check_id = _save_import(user, header, file_rows)
+            summary['check_id'] = check_id
+            summary['category_matches'] = dict(Counter(i.get('category_how') for i in items if i.get('category_how')))
+            if new_count:
+                summary['upload_id'] = check_id
+                summary['batch_size'] = 200
         return Response({**summary, 'dry_run': True, 'file_format': file_format})
     if stored and next_offset is None:
         try:
@@ -4184,6 +4195,62 @@ def import_shopify_csv(request):
         'error_count': len(errors),
         'errors': errors[:50],
     }, status=status.HTTP_201_CREATED if created else status.HTTP_400_BAD_REQUEST)
+
+
+REPORT_LABELS = {'new': 'Will be added', 'duplicate': 'Already exists', 'skipped': 'Skipped'}
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def import_report(request):
+    """CSV of a previewed bulk upload, one line per product: what will happen to it and
+    why, the category in the file and the one used (and how it was found), the product it
+    duplicates, then every column of the file. ?check_id= from the preview, with the same
+    default_stock / default_category as the preview; ?kind=problems (skipped and already
+    existing, the default) or all."""
+    user = request.user
+    stored = _import_path(user, str(request.query_params.get('check_id', '')).strip())
+    if not (stored and os.path.exists(stored)):
+        return Response({'error': 'This check has expired. Choose the file and preview it again.'}, status=status.HTTP_400_BAD_REQUEST)
+    with open(stored, encoding='utf-8') as f:
+        saved = json.load(f)
+    raw_stock = str(request.query_params.get('default_stock', '')).strip()
+    default_stock = max(0, min(int(raw_stock), 100000)) if raw_stock.isdigit() else None
+    try:
+        plan = _analyse_import(user, saved['header'], saved['rows'], default_stock,
+                               request.query_params.get('default_category', ''))
+    except ImportProblem as e:
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+    kind = request.query_params.get('kind', 'problems')
+    wanted = ('new', 'duplicate', 'skipped') if kind == 'all' else ('duplicate', 'skipped')
+    items = [i for i in plan['items'] if i['status'] in wanted]
+    order = {'skipped': 0, 'duplicate': 1, 'new': 2}
+    items.sort(key=lambda i: (order[i['status']], i.get('line') or 0))
+
+    file_cols = [h for h in saved['header'] if h]
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(['Line in file', 'Result', 'Reason', 'Product name', 'Category in file', 'Category used',
+                'How the category was found', 'Existing product ID', 'Existing product name', 'Existing price',
+                'Existing stock', *file_cols])
+    for i in items:
+        row = plan['rows_of'].get(id(i), {})
+        reason = i.get('reason', '')
+        if i['status'] == 'new' and i.get('category_how') not in (None, '', 'exact'):
+            reason = f'Category "{i.get("file_category") or i.get("category_from")}" not on the site; used "{i["category"]}"'
+        w.writerow([i.get('line') or '', REPORT_LABELS.get(i['status'], i['status']), reason, i.get('name', ''),
+                    i.get('file_category', ''), i.get('category', ''), HOW_LABELS.get(i.get('category_how'), ''),
+                    i.get('existing_id', ''), i.get('existing_name', ''), i.get('existing_price', ''), i.get('existing_stock', ''),
+                    *[row.get(c, '') for c in file_cols]])
+    counts = Counter(i['status'] for i in plan['items'])
+    w.writerow([])
+    w.writerow([f'{len(plan["items"]):,} products in the file: {counts.get("new", 0):,} will be added, '
+                f'{counts.get("duplicate", 0):,} already exist, {counts.get("skipped", 0):,} skipped '
+                f'(checked {timezone.localtime():%Y-%m-%d %H:%M})'])
+    name = 'bulk-upload-report' + ('' if kind == 'all' else '-skipped-and-existing')
+    resp = HttpResponse(('\ufeff' + out.getvalue()).encode('utf-8'), content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = f'attachment; filename="{name}.csv"'
+    return resp
 
 
 # ── Seller Storefront ────────────────────────────────────────────────────────
