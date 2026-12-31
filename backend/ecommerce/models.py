@@ -850,6 +850,12 @@ class StoreSettings(models.Model):
         blank=True,
         help_text='List of product IDs to show in Trending section (up to 4)'
     )
+    korean_product_ids = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Products the admin picked for the Korean Favorites section, in display order (up to 24). '
+                  'They come first; products found by searching "korean" follow.'
+    )
     show_new_arrivals_section = models.BooleanField(
         default=True,
         help_text='Show/hide the "New Arrivals" tab in the homepage discovery section'

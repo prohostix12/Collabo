@@ -32,6 +32,7 @@ import VariantManagerModal from '../Dashboard/VariantManagerModal';
 import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, downloadProductsExport } from '../Dashboard/ProductPanels';
 import { EMPTY_CODES, InventoryCodeFields, codesOf } from '../Dashboard/InventoryImport';
 import WeeklyBestDealsSection from './WeeklyBestDealsSection';
+import KoreanFavoritesPicker from './KoreanFavoritesPicker';
 import DiscoverySections from './DiscoverySections';
 import SponsoredProducts from '../Ads/SponsoredProducts';
 import { getRoundedCategoryIcon } from './CategoryIcons';
@@ -536,9 +537,27 @@ const CollabEarnBanner = ({ handleInviteFriendsClick }) => {
   );
 };
 
-const KoreKartSection = ({ allProducts, setSelectedProduct, setCurrentView, setFilterCategory }) => {
+const KoreKartSection = ({ allProducts, pickedIds, setSelectedProduct, setCurrentView, setFilterCategory }) => {
   const [adIndex, setAdIndex] = useState(0);
   const [fetched, setFetched] = useState(null);
+  const [picked, setPicked] = useState([]);
+
+  // Products the admin picked in Store Settings come first, in the admin's order. Like the
+  // search below, only products on sale and in stock are shown.
+  const pickedKey = (pickedIds || []).join(',');
+  useEffect(() => {
+    if (!pickedKey) { setPicked([]); return undefined; }
+    let cancelled = false;
+    const order = pickedKey.split(',').map(Number);
+    api.get('/ecommerce/products/', { params: { ids: pickedKey, page_size: 48, in_stock: 'true' } })
+      .then(res => {
+        if (cancelled) return;
+        const rows = (res.data.results || res.data || []).map(formatCatalogProduct);
+        setPicked(rows.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
+      })
+      .catch(() => { if (!cancelled) setPicked([]); });
+    return () => { cancelled = true; };
+  }, [pickedKey]);
 
   // The "Korean Products" category has only a few items, so also include products named or
   // described as Korean (e.g. Korean-style earrings filed under jewellery) to fill the cards.
@@ -551,10 +570,14 @@ const KoreKartSection = ({ allProducts, setSelectedProduct, setCurrentView, setF
     return () => { cancelled = true; };
   }, []);
 
-  const koreanProducts = useMemo(() => orderKorean(
-    fetched && fetched.length ? fetched
-      : allProducts.filter(p => p.category === KOREAN_CATEGORY || /korean|k-?beauty/i.test(p.name || ''))
-  ), [fetched, allProducts]);
+  const koreanProducts = useMemo(() => {
+    const found = orderKorean(
+      fetched && fetched.length ? fetched
+        : allProducts.filter(p => p.category === KOREAN_CATEGORY || /korean|k-?beauty/i.test(p.name || ''))
+    );
+    const pickedSet = new Set(picked.map(p => p.id));
+    return [...picked, ...found.filter(p => !pickedSet.has(p.id))];
+  }, [picked, fetched, allProducts]);
 
   useEffect(() => {
     if (koreanProducts.length <= 4) return;
@@ -1423,6 +1446,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     category_images: {},
     deals_product_ids: [],
     trending_product_ids: [],
+    korean_product_ids: [],
     trending_phones_title: 'Trending Phones',
     trending_phones_subtitle: 'MOBILES',
     trending_phones_product_ids: [],
@@ -4138,6 +4162,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
             {/* KoreKart Category Highlight Banner */}
             <KoreKartSection
               allProducts={allProducts}
+              pickedIds={storeSettings.korean_product_ids}
               setSelectedProduct={setSelectedProduct}
               setCurrentView={setCurrentView}
               setFilterCategory={setFilterCategory}
@@ -9647,6 +9672,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                         className="text-[10px] text-rose-500 font-bold hover:underline">Clear selection (use auto-defaults)</button>
                     )}
                   </div>
+
+                  {/* Featured Products: Korean Favorites (searches the whole catalog) */}
+                  <KoreanFavoritesPicker
+                    value={editSettings.korean_product_ids}
+                    onChange={ids => setEditSettings(prev => ({ ...prev, korean_product_ids: ids }))}
+                  />
 
                   {/* Featured Products: Trending */}
                   <div className="bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/50 p-6 rounded-3xl space-y-4 shadow-sm">

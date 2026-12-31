@@ -420,6 +420,7 @@ class StoreSettingsSerializer(serializers.ModelSerializer):
             'hero_cta_primary', 'hero_cta_secondary',
             'category_images',
             'show_deals_section', 'deals_timer_hours', 'deals_cycle_anchor', 'deals_product_ids', 'trending_product_ids',
+            'korean_product_ids',
             'show_weekly_deals_section', 'weekly_deals_timer_hours', 'weekly_deals_cycle_anchor', 'weekly_deals_product_ids',
             'show_new_arrivals_section', 'show_best_sellers_section',
             'discovery_layout_mode', 'discovery_section_position',
@@ -437,6 +438,25 @@ class StoreSettingsSerializer(serializers.ModelSerializer):
             'updated_at'
         ]
         read_only_fields = ['updated_at', 'deals_cycle_anchor', 'weekly_deals_cycle_anchor']
+
+    MAX_KOREAN = 24
+
+    def validate_korean_product_ids(self, value):
+        """Only products that exist, each once, in the order given (at most MAX_KOREAN)."""
+        if not isinstance(value, list):
+            raise serializers.ValidationError('Send a list of product ids.')
+        ids = []
+        for v in value:
+            try:
+                n = int(v)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError(f'"{v}" is not a product id.')
+            if n not in ids:
+                ids.append(n)
+        if len(ids) > self.MAX_KOREAN:
+            raise serializers.ValidationError(f'Pick at most {self.MAX_KOREAN} products.')
+        existing = set(Product.objects.filter(pk__in=ids).values_list('pk', flat=True))
+        return [i for i in ids if i in existing]
 
     def _percent(self, value):
         if value is not None and not (0 <= value <= 100):
