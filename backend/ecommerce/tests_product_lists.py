@@ -31,7 +31,7 @@ class ProductListTests(TestCase):
             kw.setdefault('seller', self.seller)
             kw.setdefault('delivery', 'Standard delivery in 5-7 days')
             return Product.objects.create(name=name, category=kw.pop('category', 'Toys'), price=kw.pop('price', Decimal('100')),
-                                          stock=kw.pop('stock', 20), description='d', **kw)
+                                          stock=kw.pop('stock', 250), description='d', **kw)
         self.live = mk('Live kite', discount_price=Decimal('80'))
         self.low = mk('Low ball', stock=3, delivery='Free delivery by Tomorrow')
         self.out = mk('Out yoyo', stock=0, category='Kitchen')
@@ -59,6 +59,16 @@ class ProductListTests(TestCase):
         self.assertEqual(self.names({'stock_level': 'low_stock'}), ['Low ball'])
         self.assertEqual(self.names({'stock_level': 'out_of_stock'}), ['Out yoyo'])
         self.assertEqual(len(self.names({'stock_level': 'in_stock'})), 5)
+
+    def test_low_stock_means_fewer_than_200(self):
+        Product.objects.create(seller=self.seller, name='Edge 199', category='Toys', price=Decimal('10'), stock=199, description='d')
+        Product.objects.create(seller=self.seller, name='Edge 200', category='Toys', price=Decimal('10'), stock=200, description='d')
+        self.assertEqual(self.names({'stock_level': 'low_stock'}), ['Edge 199', 'Low ball'])
+        self.assertIn('Edge 200', self.names({'stock_level': 'in_stock'}))
+        self.client.force_authenticate(self.admin)
+        res = self.client.get('/api/ecommerce/products/export/', {'kind': 'inventory', 'q': 'Edge'})
+        health = {r[1]: r[7] for r in csv.reader(io.StringIO(res.content.decode('utf-8-sig'))) if r and r[0].isdigit()}
+        self.assertEqual(health, {'Edge 199': 'Low Stock', 'Edge 200': 'In Stock'})
 
     def test_search_vendor_discount_and_price(self):
         self.assertEqual(self.names({'q': 'kitchen'}), ['Other pan', 'Out yoyo'])
@@ -93,15 +103,16 @@ class ProductListTests(TestCase):
             self.assertEqual(len(seen), 47, ordering)
             self.assertEqual(len(set(seen)), 47, ordering)
         res = self.client.get('/api/ecommerce/products/', {'page_size': 3, 'ordering': '-stock_value,id'})
-        self.assertEqual(res.data['results'][0]['name'], 'Other pan')  # 20 x 500 is worth the most
+        self.assertEqual(res.data['results'][0]['name'], 'Other pan')  # 250 x 500 is worth the most
 
     def test_catalog_stats(self):
         self.client.force_authenticate(self.admin)
         d = self.client.get('/api/ecommerce/products/catalog-stats/').data
         self.assertEqual((d['total'], d['approved'], d['pending'], d['rejected'], d['inactive']), (7, 5, 1, 1, 1))
         self.assertEqual((d['out_of_stock'], d['low_stock'], d['healthy']), (1, 1, 5))
-        self.assertEqual(d['total_units'], 20 * 5 + 3)
-        self.assertEqual(d['total_value'], 20 * 80 + 3 * 100 + 20 * 100 * 3 + 20 * 500)
+        self.assertEqual(d['total_units'], 250 * 5 + 3)
+        self.assertEqual(d['total_value'], 250 * 80 + 3 * 100 + 250 * 100 * 3 + 250 * 500)
+        self.assertEqual(d['low_stock_limit'], 200)
         self.assertEqual(d['categories'], ['Kitchen', 'Toys'])
         self.client.force_authenticate(self.seller)
         self.assertEqual(self.client.get('/api/ecommerce/products/catalog-stats/', {'seller': self.seller.id}).data['total'], 6)

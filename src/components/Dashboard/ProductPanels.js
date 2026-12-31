@@ -6,6 +6,7 @@ import {
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import { InventoryHistoryModal, InventoryUploadModal, UploadChangeNote } from './InventoryImport';
+import { LOW_STOCK_LIMIT, stockLevel } from '../../utils/stock';
 
 // The Products and Inventory pages, shared by the seller dashboard and the
 // admin store dashboard so both look and work the same.
@@ -50,7 +51,7 @@ export const exportInventoryCsv = (rows) => {
   const lines = rows.map((p) => {
     const stk = Number(p.stock || 0);
     const unit = Number(p.discount_price || p.price || 0);
-    const health = stk <= 0 ? 'Out of Stock' : stk < 10 ? 'Low Stock' : 'In Stock';
+    const health = { out: 'Out of Stock', low: 'Low Stock', in: 'In Stock' }[stockLevel(stk)];
     return [
       p.id,
       `"${String(p.name || '').replace(/"/g, '""')}"`,
@@ -827,7 +828,7 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants, 
                 icon: Boxes,
               },
               {
-                label: 'IN STOCK (10+)',
+                label: `IN STOCK (${LOW_STOCK_LIMIT}+)`,
                 value: inventoryStats.healthy.toLocaleString('en-IN'),
                 subLeft: 'Healthy stock',
                 subLeftColor: 'text-emerald-600 dark:text-emerald-400',
@@ -836,7 +837,7 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants, 
                 icon: CheckCircle2,
               },
               {
-                label: 'LOW STOCK (1–9)',
+                label: `LOW STOCK (1–${LOW_STOCK_LIMIT - 1})`,
                 value: inventoryStats.low.toLocaleString('en-IN'),
                 subLeft: 'Needs restock soon',
                 subLeftColor: 'text-amber-600 dark:text-amber-400',
@@ -1013,10 +1014,10 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants, 
                     const stk = Number(p.stock || 0);
                     const unitPrice = Number(p.discount_price || p.price || 0);
                     const stockVal = stk * unitPrice;
-                    const pct = Math.min(100, Math.round((stk / 50) * 100));
+                    const pct = Math.min(100, Math.round((stk / LOW_STOCK_LIMIT) * 100));
                     const health = stk <= 0
                       ? { label: 'Out of Stock', badge: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200', dot: 'bg-rose-500', bar: 'bg-rose-500' }
-                      : stk < 10
+                      : stk < LOW_STOCK_LIMIT
                         ? { label: 'Low Stock', badge: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200', dot: 'bg-amber-500', bar: 'bg-amber-500' }
                         : { label: 'In Stock', badge: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200', dot: 'bg-emerald-500', bar: 'bg-[#1B6B6B]' };
 
@@ -1156,7 +1157,7 @@ export const InventoryPanel = ({ list, onAdd, onStockChanged, onManageVariants, 
                     </div>
                     <div className="text-right shrink-0 pl-2 border-l border-slate-200 dark:border-gray-700">
                       <p className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">Current</p>
-                      <p className={`text-lg font-extrabold leading-tight ${currentStk <= 0 ? 'text-rose-600' : currentStk < 10 ? 'text-amber-600' : 'text-[#1B6B6B]'}`}>
+                      <p className={`text-lg font-extrabold leading-tight ${currentStk <= 0 ? 'text-rose-600' : currentStk < LOW_STOCK_LIMIT ? 'text-amber-600' : 'text-[#1B6B6B]'}`}>
                         {currentStk}
                       </p>
                     </div>

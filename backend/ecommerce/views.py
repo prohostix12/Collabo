@@ -37,7 +37,7 @@ from accounts.rbac import (
     user_has_any_permission,
 )
 from .category_match import CategoryMatcher, category_key, HOW_LABELS
-from .models import Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog, InventoryImportChange
+from .models import LOW_STOCK_LIMIT, Product, Cart, CartItem, Address, Order, OrderItem, Category, Brand, ProductReview, AffiliateCommission, StoreSettings, CustomerReview, ReferralClick, ProductInfluencerMedia, Wishlist, CustomerReferralLink, WalletTransaction, WalletPayout, Vendor, ProductVariant, InventoryMovement, VariantImage, VariantChangeLog, InventoryImportChange
 from django.http import FileResponse
 from .branding import collabo_q, is_catalog_admin
 from .shipping import cart_delivery_charge
@@ -298,9 +298,9 @@ def _apply_list_filters(queryset, params):
         queryset = queryset.filter(status=list_status)
     stock_level = params.get('stock_level')
     if stock_level == 'in_stock':
-        queryset = queryset.filter(stock__gte=10)
+        queryset = queryset.filter(stock__gte=LOW_STOCK_LIMIT)
     elif stock_level == 'low_stock':
-        queryset = queryset.filter(stock__gt=0, stock__lt=10)
+        queryset = queryset.filter(stock__gt=0, stock__lt=LOW_STOCK_LIMIT)
     elif stock_level == 'out_of_stock':
         queryset = queryset.filter(stock__lte=0)
     min_discount = params.get('min_discount', '')
@@ -636,13 +636,14 @@ class ProductViewSet(viewsets.ModelViewSet):
             rejected=Count('id', filter=Q(status='rejected')),
             inactive=Count('id', filter=Q(status='approved', is_active=False)),
             out_of_stock=Count('id', filter=Q(stock__lte=0)),
-            low_stock=Count('id', filter=Q(stock__gt=0, stock__lt=10)),
-            healthy=Count('id', filter=Q(stock__gte=10)),
+            low_stock=Count('id', filter=Q(stock__gt=0, stock__lt=LOW_STOCK_LIMIT)),
+            healthy=Count('id', filter=Q(stock__gte=LOW_STOCK_LIMIT)),
             total_units=Sum('stock', filter=Q(stock__gt=0), default=0),
             total_value=Sum(ExpressionWrapper(F('stock') * price, output_field=DecimalField(max_digits=20, decimal_places=2)),
                             filter=Q(stock__gt=0), default=0),
         )
         totals['total_value'] = float(totals['total_value'] or 0)
+        totals['low_stock_limit'] = LOW_STOCK_LIMIT
         totals['categories'] = sorted(c for c in qs.exclude(category='').values_list('category', flat=True).distinct() if c)
         return Response(totals)
 
@@ -662,7 +663,7 @@ class ProductViewSet(viewsets.ModelViewSet):
                              'HS Code', 'Country of Origin', 'Location', 'Bin'])
             for pid, name, cat, price, sale, stock, _st, _active, sku, hs, coo, loc, bin_ in rows.iterator():
                 unit = sale if sale is not None else price
-                health = 'Out of Stock' if stock <= 0 else 'Low Stock' if stock < 10 else 'In Stock'
+                health = 'Out of Stock' if stock <= 0 else 'Low Stock' if stock < LOW_STOCK_LIMIT else 'In Stock'
                 writer.writerow([pid, name, sku, cat, unit, stock, f'{unit * stock:.2f}', health, hs, coo, loc, bin_])
             filename = f'collabo-inventory-{timezone.localdate()}.csv'
         else:

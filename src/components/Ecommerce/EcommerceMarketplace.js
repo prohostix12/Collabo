@@ -34,6 +34,7 @@ import { EMPTY_CODES, InventoryCodeFields, codesOf } from '../Dashboard/Inventor
 import WeeklyBestDealsSection from './WeeklyBestDealsSection';
 import KoreanFavoritesPicker from './KoreanFavoritesPicker';
 import { BulkReport, categoryNote } from '../Dashboard/BulkUploadReport';
+import { LOW_STOCK_LIMIT, isLowStock } from '../../utils/stock';
 import DiscoverySections from './DiscoverySections';
 import SponsoredProducts from '../Ads/SponsoredProducts';
 import { getRoundedCategoryIcon } from './CategoryIcons';
@@ -2726,7 +2727,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     return sum + orderRevenue;
   }, 0);
 
-  const lowStockCount = sellerProducts.filter(p => p.stock < 5).length;
+  const lowStockCount = sellerProducts.filter(p => Number(p.stock) < LOW_STOCK_LIMIT).length;
   const sellerCustomerCount = new Set(
     sellerOrders
       .filter(ord => (ord.items || []).some(i => (user?.is_staff || user?.user_type === 'admin') || i.product_details?.seller === user?.id))
@@ -4741,6 +4742,11 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                           <Star className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-orange-500 text-orange-500" />
                           <span className="text-xs sm:text-sm font-black dark:text-slate-200">{prod.rating}</span>
                           {prod.purchaseCount > 0 && <span className="hidden sm:inline text-[10px] sm:text-xs font-medium text-slate-400">({prod.purchaseCount} bought)</span>}
+                          {isLowStock(prod.stock) && (
+                            <span className="ml-auto inline-flex items-center gap-1 text-[9px] sm:text-[10px] font-bold text-amber-700 bg-amber-50 ring-1 ring-amber-200 rounded-full px-1.5 sm:px-2 py-0.5 whitespace-nowrap">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />Low Stock
+                            </span>
+                          )}
                         </div>
 
                         {/* Color swatches (max 4 + remaining-count), compact — click swaps the card image only */}
@@ -4997,11 +5003,21 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                       ) : (
                         <span className="text-xs text-slate-500 dark:text-slate-400">No ratings yet</span>
                       )}
-                      {(selectedProduct.has_variants ? selectedVariant?.is_in_stock : selectedProduct.stock > 0) ? (
-                        <span className="text-emerald-600 text-xs font-semibold flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5" />In Stock</span>
-                      ) : (
-                        <span className="text-rose-600 text-xs font-semibold">Out of Stock</span>
-                      )}
+                      {(() => {
+                        // Out of stock, Low Stock (fewer than LOW_STOCK_LIMIT units, or below an option's own alert level) or In Stock.
+                        const hasOptions = selectedProduct.has_variants;
+                        const v = selectedVariant;
+                        const inStock = hasOptions ? !!v?.is_in_stock : selectedProduct.stock > 0;
+                        if (!inStock) return <span className="text-rose-600 text-xs font-semibold">Out of Stock</span>;
+                        if (hasOptions ? (v.is_low_stock || isLowStock(v.stock)) : isLowStock(selectedProduct.stock)) {
+                          return (
+                            <span className="text-amber-700 bg-amber-50 ring-1 ring-amber-200 rounded-full px-2 py-0.5 text-xs font-bold flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />Low Stock
+                            </span>
+                          );
+                        }
+                        return <span className="text-emerald-600 text-xs font-semibold flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5" />In Stock</span>;
+                      })()}
                     </div>
                   </div>
 

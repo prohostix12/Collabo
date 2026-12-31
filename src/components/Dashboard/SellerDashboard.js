@@ -13,6 +13,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from 'recharts';
 import { BulkReport, categoryNote } from './BulkUploadReport';
+import { LOW_STOCK_LIMIT, isLowStock } from '../../utils/stock';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../contexts/AuthContext';
@@ -1365,7 +1366,7 @@ const SellerDashboard = () => {
   // Derived live metrics for the Overview widgets (100% real seller data)
   const overviewMetrics = useMemo(() => {
     const inStock = products.filter(p => Number(p.stock) >= 10).length;
-    const lowStock = products.filter(p => Number(p.stock) > 0 && Number(p.stock) < 10).length;
+    const lowStock = products.filter(p => isLowStock(p.stock)).length;
     const outOfStock = products.filter(p => Number(p.stock) <= 0).length;
 
     const orderCounts = orders?.counts || {};
@@ -1788,7 +1789,7 @@ const SellerDashboard = () => {
                         ₹{Number(tp.revenue).toLocaleString('en-IN')}
                       </p>
                       <span className={`col-span-2 text-[11px] font-bold text-right ${
-                        tp.stock === null ? 'text-slate-400' : tp.stock <= 0 ? 'text-rose-600' : tp.stock < 10 ? 'text-amber-600' : 'text-emerald-600'
+                        tp.stock === null ? 'text-slate-400' : tp.stock <= 0 ? 'text-rose-600' : tp.stock < LOW_STOCK_LIMIT ? 'text-amber-600' : 'text-emerald-600'
                       }`}>
                         {tp.stock === null ? '—' : tp.stock}
                       </span>
@@ -3510,7 +3511,7 @@ const SellerDashboard = () => {
 
                             <div className="md:col-span-1 md:text-right flex md:block items-center justify-between">
                               <span className="md:hidden text-[11px] text-slate-400">Stock</span>
-                              <span className={`text-xs font-bold ${stk <= 0 ? 'text-rose-600' : stk < 10 ? 'text-amber-600' : 'text-slate-600 dark:text-gray-300'}`}>
+                              <span className={`text-xs font-bold ${stk <= 0 ? 'text-rose-600' : stk < LOW_STOCK_LIMIT ? 'text-amber-600' : 'text-slate-600 dark:text-gray-300'}`}>
                                 {stk}
                               </span>
                             </div>

@@ -54,6 +54,11 @@ class Vendor(models.Model):
     def __str__(self):
         return self.name
 
+# A product with fewer units than this (and more than 0) is "Low Stock" in the admin
+# inventory and to buyers. The website has the same number in src/utils/stock.js.
+LOW_STOCK_LIMIT = 200
+
+
 class Product(models.Model):
     APPROVAL_STATUS = (
         ('pending', 'Pending Review'),
