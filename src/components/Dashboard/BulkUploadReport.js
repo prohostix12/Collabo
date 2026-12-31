@@ -10,6 +10,7 @@ const HOW = {
   spelling: 'spelling corrected',
   shopify: 'from Shopify category',
   keyword: 'from keywords',
+  tag: 'from product tags',
   default: 'default category',
 };
 

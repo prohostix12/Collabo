@@ -52,6 +52,45 @@ class CategoryMatcherTests(SimpleTestCase):
         self.assertEqual(CategoryMatcher(['Toys']).match(['Lunch Box'], type_text='Lunch Box'), (None, '', ''))
 
 
+class CategoryNameCheckTests(SimpleTestCase):
+    """Tags come last; a vague category from the file gives way to a clear product name;
+    the uploader's Type and a specific category path are kept."""
+
+    def setUp(self):
+        site = {'Home & Kitchen': None, 'Bath, Cleaning & Laundry': None, 'Home Improvement & Tools': None,
+                'Stationery & Office': None, 'Toys, Games & Baby': None, 'Pooja, Festive & Gifting': None,
+                'Electronics & Gadgets': None, 'Hardware': 'Home Improvement & Tools', 'Gift': 'Pooja, Festive & Gifting'}
+        self.m = CategoryMatcher(list(site), main_of={k: v for k, v in site.items() if v})
+
+    def shopify(self, title, path='', type_='', tags=()):
+        names = [type_] + [p.strip() for p in reversed(path.split('>'))]
+        return self.m.match(names, taxonomy=path, type_text=type_, title=title, tags=list(tags))[:2]
+
+    def test_tags_only_when_nothing_else_matches(self):
+        kitchen = 'Home & Garden > Kitchen & Dining > Kitchen Tools & Utensils'
+        self.assertEqual(self.shopify('Steel Spoon Set', kitchen, tags=['Gift', '18%']), ('Home & Kitchen', 'shopify'))
+        self.assertEqual(self.shopify('Mystery Thing', 'Uncategorized', tags=['Gift']), ('Gift', 'tag'))
+
+    def test_vague_category_gives_way_to_a_clear_name(self):
+        plumbing = 'Hardware > Plumbing > Plumbing Fixtures > Shower'
+        self.assertEqual(self.shopify('High Pressure Shower Head – Adjustable', plumbing), ('Bath, Cleaning & Laundry', 'keyword'))
+        self.assertEqual(self.shopify('Rechargeable LED Torch Light – 4 Modes', 'Hardware > Tools'), ('Electronics & Gadgets', 'keyword'))
+        # the name's last word decides: a racket set stays where the file put it ("rack" isn't "Racket")
+        self.assertEqual(self.shopify('Kids Badminton Racket Set – Lightweight', 'Home & Garden'), ('Home & Kitchen', 'shopify'))
+
+    def test_type_and_specific_paths_are_kept(self):
+        self.assertEqual(self.shopify('Lemon Squeezer – Citrus Juicer', type_='Hardware'), ('Hardware', 'exact'))
+        office = 'Office Supplies > General Office Supplies > Tape Dispensers'
+        self.assertEqual(self.shopify('Tape Dispenser Cutter – Heavy Duty', office), ('Stationery & Office', 'shopify'))
+
+    def test_specific_phrases_beat_single_words(self):
+        for title, cat in (('Putty Knife Scraper with Handle', 'Home Improvement & Tools'),
+                           ('Insulated Casserole Set – 3 Piece Gift Pack', 'Home & Kitchen'),
+                           ('8.5 Inch LCD Writing Tablet for Kids', 'Stationery & Office'),
+                           ('Mini Die-Cast Racing Toy Cars', 'Toys, Games & Baby')):
+            self.assertEqual(self.m.match([], title=title)[:2], (cat, 'keyword'), title)
+
+
 class BulkUploadReportTests(TestCase):
     def setUp(self):
         Category.objects.all().delete()

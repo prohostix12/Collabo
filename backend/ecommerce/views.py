@@ -3520,14 +3520,19 @@ def _match_category(names, existing_categories, categories_by_key):
     return None
 
 
-def _shopify_category_names(row):
-    """Every category name a Shopify row offers, most specific first."""
+def _shopify_category_names(row, with_tags=True):
+    """Every category name a Shopify row offers, most specific first (tags last)."""
     names = []
     for col in ('Type', 'Product Category', 'Custom Product Type', 'Standardized Product Type'):
         # 'Apparel & Accessories > Clothing > Dresses' -> Dresses, Clothing, Apparel & Accessories
         names += reversed((row.get(col) or '').split('>'))
-    names += (row.get('Tags') or '').split(',')
+    if with_tags:
+        names += _shopify_tags(row)
     return [n.strip() for n in names if n.strip()]
+
+
+def _shopify_tags(row):
+    return [t.strip() for t in (row.get('Tags') or '').split(',') if t.strip()]
 
 
 # The template mirrors the seller's "Add Product" form field for field: one row = one product.
@@ -3905,7 +3910,8 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
     """Check every product of an upload file (or the slice offset:offset+limit) without
     saving anything. Each item says what will happen to that product and why; to_create
     holds the fields of the products to add. Raises ImportProblem for an unusable file."""
-    matcher = CategoryMatcher(Category.objects.values_list('name', flat=True))
+    cat_rows = list(Category.objects.values_list('name', 'parent__name'))
+    matcher = CategoryMatcher([n for n, _ in cat_rows], main_of={n: p for n, p in cat_rows if p})
     raw_category = str(default_category or '').strip()
     if raw_category:
         matcher.default_category = matcher.by_lower.get(raw_category.lower())
@@ -4064,11 +4070,12 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
         except (InvalidOperation, ValueError):
             pass
 
-        cat_names = _shopify_category_names(main)
-        cat_raw = cat_names[0] if cat_names else ''
+        cat_names = _shopify_category_names(main, with_tags=False)
+        tags = _shopify_tags(main)
+        cat_raw = cat_names[0] if cat_names else (tags[0] if tags else '')
         cat_name, cat_how, cat_from = matcher.match(
             cat_names, taxonomy=_first_value(main, 'Product Category', 'Standardized Product Type'),
-            type_text=_first_value(main, 'Type', 'Custom Product Type'), title=title)
+            type_text=_first_value(main, 'Type', 'Custom Product Type'), title=title, tags=tags)
         if not cat_name:
             item.update(status='skipped', file_category=cat_raw,
                         reason=(f'No existing category matches "{cat_raw}" (checked spelling, the Shopify category and keywords). '
