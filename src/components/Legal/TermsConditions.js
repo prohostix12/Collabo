@@ -129,7 +129,7 @@ const TermsConditions = () => {
         </S>
 
         <S title="14. Governing Law and Dispute Resolution">
-          <p>These Terms are governed by the laws of India. Any disputes shall be resolved through binding arbitration in accordance with the Arbitration and Conciliation Act, 1996, with proceedings held in Bangalore, Karnataka. The language of arbitration shall be English.</p>
+          <p>These Terms are governed by the laws of India. Any disputes shall be resolved through binding arbitration in accordance with the Arbitration and Conciliation Act, 1996, with proceedings held in Kochi, Kerala. The language of arbitration shall be English.</p>
         </S>
 
         <S title="15. Changes to These Terms">
