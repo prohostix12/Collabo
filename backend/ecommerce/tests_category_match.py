@@ -236,3 +236,12 @@ class BulkUploadSameSkuTests(TestCase):
         row = {'Product Name': 'New Mug', 'Category': 'Home & Kitchen', 'Price': '100', 'Main Image': 'https://example.com/a.jpg',
                'Description': 'd', 'Specifications': 'SKU: MUG-1 | Colour: Red'}
         self.assertEqual(self.preview(self.admin, [row])['New Mug']['status'], 'skipped')
+
+
+class PreviewItemsTests(SimpleTestCase):
+    def test_late_skipped_products_still_reach_the_preview(self):
+        from .views import _preview_items
+        items = [{'status': 'new', 'n': i} for i in range(305)] + [{'status': 'skipped', 'n': 305}, {'status': 'duplicate', 'n': 306}]
+        kept = _preview_items(items)
+        self.assertEqual(sum(1 for i in kept if i['status'] == 'new'), 300)
+        self.assertEqual([i['n'] for i in kept if i['status'] != 'new'], [305, 306])  # in file order

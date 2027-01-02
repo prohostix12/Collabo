@@ -3902,6 +3902,22 @@ def _existing_skus(user):
     return found
 
 
+PREVIEW_PER_KIND = 300
+
+
+def _preview_items(items, per_kind=PREVIEW_PER_KIND):
+    """The products the upload window lists, in file order: up to per_kind of each result
+    (to add, already existing, skipped), so a filter is never empty while its count isn't.
+    The CSV report has all of them."""
+    kept, seen = [], Counter()
+    for i in items:
+        kind = 'new' if i['status'] in ('new', 'created') else i['status']
+        if seen[kind] < per_kind:
+            kept.append(i)
+            seen[kind] += 1
+    return kept
+
+
 class ImportProblem(ValueError):
     """A file the bulk upload can't use; the message is shown to the uploader."""
 
@@ -4212,7 +4228,7 @@ def import_shopify_csv(request):
         'new_count': new_count,
         'duplicate_count': sum(1 for i in items if i['status'] == 'duplicate'),
         'skipped_count': sum(1 for i in items if i['status'] == 'skipped'),
-        'items': items[:300],
+        'items': _preview_items(items),
     }
 
     summary.update(total_groups=total_groups, offset=offset, next_offset=next_offset)
@@ -4267,7 +4283,7 @@ def import_shopify_csv(request):
                 errors.append(f"{spec['title'][:60]}: {e}")
                 logger.exception('Bulk import failed for %s', spec['title'])
 
-    summary['items'] = items[:300]
+    summary['items'] = _preview_items(items)
     if stored:  # one batch of a larger upload: report it, even if some rows failed
         return Response({**summary, 'dry_run': False, 'file_format': file_format, 'created_count': created,
                          'error_count': len(errors), 'errors': errors[:50],
