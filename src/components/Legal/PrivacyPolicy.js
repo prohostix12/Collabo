@@ -46,7 +46,7 @@ const PrivacyPolicy = () => {
           <p className="mt-2"><strong>c) Information from Third Parties:</strong></p>
           <ul className="list-disc list-inside space-y-1 ml-2">
             <li>Payment verification data from Razorpay</li>
-            <li>Shipping and delivery status from courier partners (Shiprocket, Delhivery, etc.)</li>
+            <li>Shipping and delivery status from courier partners (Delhivery, BlueDart, etc.)</li>
             <li>Social media profile data if you connect Instagram, YouTube, or Facebook accounts</li>
           </ul>
         </S>
@@ -71,7 +71,7 @@ const PrivacyPolicy = () => {
           <p>We do not sell, rent, or trade your personal information. We may share data with:</p>
           <ul className="list-disc list-inside space-y-1 ml-2 mt-2">
             <li><strong>Payment Processors:</strong> Razorpay processes payments on our behalf. They receive only the data necessary to complete transactions.</li>
-            <li><strong>Shipping Partners:</strong> Courier services (Shiprocket, Delhivery, BlueDart, etc.) receive your delivery address and phone number to fulfill orders.</li>
+            <li><strong>Shipping Partners:</strong> Courier services (Delhivery, BlueDart, DTDC, etc.) receive your delivery address and phone number to fulfill orders.</li>
             <li><strong>Sellers:</strong> When you place an order, the seller receives your name, delivery address, and order details to fulfill the shipment.</li>
             <li><strong>Communication Services:</strong> WhatsApp (via Gupshup API) and email services for transactional notifications.</li>
             <li><strong>Legal Authorities:</strong> When required by law, court order, or to protect our rights and safety.</li>

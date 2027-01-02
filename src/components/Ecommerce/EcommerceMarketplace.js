@@ -8958,7 +8958,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
                                   <button
                                     onClick={() => {
                                       const tracking = prompt('Enter tracking number (optional):');
-                                      const provider = prompt('Enter shipping provider (e.g. Delhivery, BlueDart, Shiprocket):');
+                                      const provider = prompt('Enter shipping provider (e.g. Delhivery, BlueDart, DTDC):');
                                       updateOrderStatus(ord.id, 'shipped', tracking || '', provider || '');
                                     }}
                                     className="bg-blue-500 hover:bg-blue-600 text-white font-extrabold text-[10px] uppercase tracking-wider px-4 py-2 rounded-xl shadow-sm transition-all flex items-center gap-1.5"

@@ -18,13 +18,13 @@ const STEPS_INFO = [
   { step: '01', title: 'Create Account', desc: 'Sign up with email and phone. Takes under 2 minutes.' },
   { step: '02', title: 'Complete KYC', desc: 'Add GST, bank details, and upload verification documents.' },
   { step: '03', title: 'List Products', desc: 'Add products manually or bulk import via CSV from Shopify.' },
-  { step: '04', title: 'Start Earning', desc: 'Receive orders, ship via Shiprocket, get paid to your bank.' },
+  { step: '04', title: 'Start Earning', desc: 'Receive orders, ship with your courier partner, get paid to your bank.' },
 ];
 
 const BENEFITS = [
   { icon: Users, title: 'Growing Customer Base', desc: 'Instant visibility to our active buyer community.' },
   { icon: TrendingUp, title: 'Influencer Marketing', desc: 'Creators promote your products. Pay only on actual sales.' },
-  { icon: Truck, title: 'Major Courier Partners', desc: 'Shiprocket integration with top delivery partners. Auto-tracking.' },
+  { icon: Truck, title: 'Major Courier Partners', desc: 'Ship with top delivery partners and add the tracking number for every order.' },
   { icon: Shield, title: 'Secure Payments', desc: '7-day settlement. Transparent fees. Withdraw anytime.' },
   { icon: BarChart3, title: 'Seller Dashboard', desc: 'Real-time analytics, orders, inventory, and earnings.' },
   { icon: Package, title: 'Bulk Import', desc: 'Upload products from Shopify or any platform via CSV.' },
@@ -59,7 +59,7 @@ const FAQS = [
   },
   {
     q: 'How do shipping, tracking, and returns work?',
-    a: 'You pack and dispatch orders from your registered pickup/warehouse address using integrated Shiprocket (auto AWB + doorstep pickup) or your own preferred courier by entering the tracking number. Sellers also define and manage their own return and cancellation policy.',
+    a: 'You pack and dispatch orders from your registered pickup/warehouse address using your preferred courier partner, and add the tracking number to the order. Sellers also define and manage their own return and cancellation policy.',
   },
   {
     q: 'Can I upload products in bulk?',
@@ -1781,7 +1781,7 @@ export default function SellOnCollabo({ page = 'home' }) {
                     <div className="space-y-2.5 pt-1">
                       {[
                         '0% commission charge & zero listing fees',
-                        'Integrated shipping with Shiprocket courier partners',
+                        'Ship with trusted courier partners, with order tracking',
                         'Creators & influencers can promote your products',
                         '7-day payment settlement directly to your bank account',
                       ].map((t, i) => (

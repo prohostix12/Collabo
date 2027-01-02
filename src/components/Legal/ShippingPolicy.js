@@ -52,13 +52,13 @@ const ShippingPolicy = () => {
         </S>
 
         <S title="3. Shipping Partners">
-          <p>We ship through the following courier partners via our Shiprocket integration:</p>
+          <p>We ship through trusted courier partners, such as:</p>
           <div className="flex flex-wrap gap-2 mt-2">
             {['Delhivery', 'BlueDart', 'DTDC', 'Ecom Express', 'India Post', 'Shadowfax', 'Xpressbees'].map(c => (
               <span key={c} className="px-3 py-1 bg-gray-50 border border-gray-200 rounded-full text-[10px] font-medium text-gray-700">{c}</span>
             ))}
           </div>
-          <p className="mt-2">The courier is automatically assigned based on your PIN code and the best available rates/speed.</p>
+          <p className="mt-2">The courier for each order is chosen based on your PIN code and the best available service, and its tracking number is added to your order.</p>
         </S>
 
         <S title="4. Delivery Areas">
