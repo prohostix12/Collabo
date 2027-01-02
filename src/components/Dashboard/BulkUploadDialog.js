@@ -1,0 +1,261 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Download, FileSpreadsheet, Upload, X } from 'lucide-react';
+import { BulkReport, categoryNote, previewNote } from './BulkUploadReport';
+
+// The bulk upload window, shared by the admin catalog and the seller dashboard. The parent
+// keeps the state and does the requests; this only lays them out.
+//
+// One type scale (Inter 400/500/600 only; the site doesn't load heavier weights):
+// title 16px, body and controls 14px, help text and details 12px.
+
+const fmt = (n) => Number(n || 0).toLocaleString('en-IN');
+
+const RESULTS = [
+  { key: 'new', label: 'Will be added', done: 'Imported', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300', tag: 'New' },
+  { key: 'duplicate', label: 'Already exist', dot: 'bg-amber-500', badge: 'bg-amber-50 text-amber-700 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300', tag: 'Exists' },
+  { key: 'skipped', label: 'Skipped', dot: 'bg-slate-400', badge: 'bg-slate-100 text-slate-600 ring-slate-500/20 dark:bg-slate-700 dark:text-slate-300', tag: 'Skipped' },
+];
+const kindOf = (it) => (it.status === 'created' ? 'new' : it.status);
+const countOf = (preview, key) => (key === 'new' ? (preview.new_count ?? preview.created_count ?? 0) : preview[`${key}_count`] || 0);
+
+const input = 'h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 shadow-sm '
+  + 'focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20 '
+  + 'dark:border-slate-600 dark:bg-slate-800 dark:text-white';
+const secondaryBtn = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium '
+  + 'text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700';
+const primaryBtn = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-orange-600 px-4 text-sm font-medium text-white '
+  + 'shadow-sm hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50';
+
+const Step = ({ n, title, hint, children }) => (
+  <section className="space-y-3">
+    <div className="flex items-start gap-3">
+      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{n}</span>
+      <div>
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{title}</h3>
+        {hint && <p className="mt-0.5 text-sm leading-6 text-slate-600 dark:text-slate-400">{hint}</p>}
+      </div>
+    </div>
+    <div className="pl-9">{children}</div>
+  </section>
+);
+
+const Field = ({ id, label, help, children }) => (
+  <div className="grid gap-x-6 gap-y-1.5 sm:grid-cols-[1fr_13rem] sm:items-center">
+    <div>
+      <label htmlFor={id} className="text-sm font-medium text-slate-800 dark:text-slate-200">{label}</label>
+      {help && <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">{help}</p>}
+    </div>
+    {children}
+  </div>
+);
+
+const ItemRow = ({ it, done }) => {
+  const kind = kindOf(it);
+  const meta = RESULTS.find((r) => r.key === kind) || RESULTS[2];
+  const detail = kind === 'new'
+    ? `${it.category}${categoryNote(it)} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
+    : kind === 'duplicate' && it.existing_id
+      ? `Already in the catalog as "${it.existing_name}" (ID ${it.existing_id}) · ₹${it.existing_price} · stock ${it.existing_stock} · left unchanged`
+      : it.reason;
+  return (
+    <li className="flex items-center gap-3 px-4 py-3">
+      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
+        {it.image && (
+          <img src={it.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-contain"
+            onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+        )}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-slate-900 dark:text-white" title={it.name || it.handle}>{it.name || it.handle}</p>
+        <p className="truncate text-xs text-slate-500 dark:text-slate-400" title={detail}>{detail}</p>
+      </div>
+      <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${meta.badge}`}>
+        {kind === 'new' && done ? 'Added' : meta.tag}
+      </span>
+    </li>
+  );
+};
+
+export default function BulkUploadDialog({
+  title = 'Bulk upload products',
+  subtitle = 'Add many products at once from an Excel or CSV file.',
+  intro, templates = [], file, onFile, maxMb = 25,
+  stock, onStock, categoryField = null,
+  preview, filter, onFilter, busy, progress,
+  onPreview, onImport, onClose, reportCategory = '', note = '',
+}) {
+  const inputRef = useRef(null);
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
+  const pick = (f) => { if (f) onFile(f); };
+  const stockValue = stock === '' ? '' : String(Math.max(0, parseInt(stock, 10) || 0));
+  const done = preview && preview.dry_run === false;
+  const items = (preview?.items || []).filter((it) => filter === 'all' || kindOf(it) === filter);
+  const canImport = preview && preview.dry_run && preview.new_count > 0;
+  const pct = progress ? Math.round((progress.done / Math.max(1, progress.total)) * 100) : 0;
+
+  return (
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-4" onClick={busy ? undefined : onClose}>
+      <div
+        role="dialog" aria-modal="true" aria-labelledby="bulk-upload-title"
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white font-sans text-slate-900 shadow-xl dark:bg-slate-900 dark:text-white"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex shrink-0 items-start gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-600 dark:bg-orange-500/10">
+            <Upload className="h-[18px] w-[18px]" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 id="bulk-upload-title" className="text-base font-semibold leading-6">{title}</h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>
+          </div>
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Close"
+            className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50 dark:hover:bg-slate-800">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Body: the only part that scrolls */}
+        <div className="min-h-0 flex-1 space-y-7 overflow-y-auto px-6 py-6 text-sm">
+          <Step n="1" title="Get the template" hint={intro}>
+            <div className="flex flex-wrap gap-2">
+              {templates.map((t) => (
+                <button key={t.label} type="button" onClick={t.onClick} className={secondaryBtn}>
+                  {t.icon === 'sheet' ? <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> : <Download className="h-4 w-4 text-slate-500" />}
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </Step>
+
+          <Step n="2" title="Choose your file">
+            <div
+              role="button" tabIndex={0}
+              onClick={() => inputRef.current?.click()}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click(); } }}
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]); }}
+              className={`cursor-pointer rounded-lg border-2 border-dashed px-4 transition-colors ${dragging ? 'border-orange-500 bg-orange-50/60 dark:bg-orange-500/10' : 'border-slate-300 hover:border-slate-400 dark:border-slate-600'} ${file ? 'py-3' : 'py-7 text-center'}`}
+            >
+              {file ? (
+                <div className="flex items-center gap-3">
+                  <FileSpreadsheet className="h-8 w-8 shrink-0 text-emerald-600" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{file.name}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{(file.size / 1024 / 1024).toFixed(1)} MB</p>
+                  </div>
+                  <span className="text-sm font-medium text-orange-600 hover:text-orange-700">Change</span>
+                </div>
+              ) : (
+                <>
+                  <FileSpreadsheet className="mx-auto h-8 w-8 text-slate-400" />
+                  <p className="mt-2 text-sm"><span className="font-medium text-orange-600">Click to choose a file</span> <span className="text-slate-500">or drag it here</span></p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Excel (.xlsx) or CSV, up to {maxMb} MB</p>
+                </>
+              )}
+              <input ref={inputRef} type="file" accept=".xlsx,.csv,text/csv" className="hidden"
+                onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+            </div>
+          </Step>
+
+          <Step n="3" title="Options">
+            <div className="space-y-4">
+              <Field id="bulk-default-stock" label="Default stock" help="Used when the file's stock is 0 or blank.">
+                <input id="bulk-default-stock" type="number" min="0" inputMode="numeric" value={stock}
+                  onChange={(e) => onStock(e.target.value)} className={input} />
+              </Field>
+              {categoryField && (
+                <Field id="bulk-default-category" label="Unmatched category" help="For products whose category matches no existing one.">
+                  {categoryField(input)}
+                </Field>
+              )}
+            </div>
+          </Step>
+
+          {preview && (
+            <section className="space-y-4 border-t border-slate-200 pt-6 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-semibold">{done ? 'Import result' : 'Preview'}</h3>
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  {done ? 'The products below were saved.' : 'Nothing is saved until you click Import. Click a number to see those products.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                {RESULTS.map((r) => {
+                  const n = countOf(preview, r.key);
+                  const active = filter === r.key;
+                  return (
+                    <button key={r.key} type="button" disabled={n === 0} onClick={() => onFilter(active ? 'all' : r.key)} aria-pressed={active}
+                      className={`rounded-lg border px-4 py-3 text-left transition-colors disabled:cursor-default disabled:opacity-60 ${active
+                        ? 'border-orange-500 bg-orange-50/50 ring-1 ring-orange-500 dark:bg-orange-500/10'
+                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800'}`}>
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+                        <span className={`h-2 w-2 rounded-full ${r.dot}`} />{done && r.done ? r.done : r.label}
+                      </span>
+                      <span className="mt-1 block text-2xl font-semibold tabular-nums">{fmt(n)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+                <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+                  <span>{filter === 'all' ? 'All products' : RESULTS.find((r) => r.key === filter)?.label}</span>
+                  {filter !== 'all' && (
+                    <button type="button" onClick={() => onFilter('all')} className="font-medium text-orange-600 hover:text-orange-700">Show all</button>
+                  )}
+                </div>
+                {items.length ? (
+                  <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+                    {items.map((it, i) => <ItemRow key={`${it.line || ''}-${i}`} it={it} done={done} />)}
+                  </ul>
+                ) : (
+                  <p className="px-4 py-6 text-center text-sm text-slate-500">No products to show here.</p>
+                )}
+              </div>
+              {previewNote(preview, filter) && <p className="text-xs text-slate-500 dark:text-slate-400">{previewNote(preview, filter)}</p>}
+
+              <BulkReport preview={preview} defaultStock={stockValue} defaultCategory={reportCategory} />
+              {note && canImport && <p className="text-sm text-amber-700 dark:text-amber-300">{note}</p>}
+            </section>
+          )}
+        </div>
+
+        {/* Footer: always visible */}
+        <div className="flex shrink-0 items-center gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
+          <div className="min-w-0 flex-1">
+            {progress ? (
+              <div className="space-y-1.5">
+                <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                  <div className="h-full rounded-full bg-orange-600 transition-all" style={{ width: `${pct}%` }} />
+                </div>
+                <p className="text-xs text-slate-500">Importing {fmt(progress.done)} of {fmt(progress.total)}…</p>
+              </div>
+            ) : (
+              <p className="hidden text-xs text-slate-500 sm:block">{canImport ? `${fmt(preview.new_count)} products ready to import.` : 'You’ll see a preview before anything is saved.'}</p>
+            )}
+          </div>
+          <button type="button" onClick={onClose} disabled={busy} className={secondaryBtn}>Cancel</button>
+          {canImport ? (
+            <button type="button" onClick={onImport} disabled={busy} className={primaryBtn}>
+              {busy ? 'Importing…' : `Import ${fmt(preview.new_count)} product${preview.new_count === 1 ? '' : 's'}`}
+            </button>
+          ) : (
+            <button type="button" onClick={onPreview} disabled={busy || !file} className={primaryBtn}>
+              {busy ? 'Checking file…' : 'Preview'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

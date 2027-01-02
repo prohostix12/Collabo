@@ -24,6 +24,15 @@ export const categoryNote = (it) => {
 
 const fmt = (n) => Number(n || 0).toLocaleString('en-IN');
 
+// "Showing the first 300 of 1,922 ..." under a filtered preview list that doesn't hold them all.
+export const previewNote = (preview, filter) => {
+  if (!preview || filter === 'all') return '';
+  const total = { new: preview.new_count ?? preview.created_count, duplicate: preview.duplicate_count, skipped: preview.skipped_count }[filter] || 0;
+  const shown = (preview.items || []).filter((it) => (filter === 'new' ? it.status === 'new' || it.status === 'created' : it.status === filter)).length;
+  return total > shown ? `Showing the first ${shown.toLocaleString('en-IN')} of ${total.toLocaleString('en-IN')}. Download the CSV below for all of them.` : '';
+};
+
+
 export const BulkReport = ({ preview, defaultStock = '', defaultCategory = '' }) => {
   const [busy, setBusy] = useState('');
   if (!preview?.dry_run || !preview.check_id) return null;
@@ -52,23 +61,24 @@ export const BulkReport = ({ preview, defaultStock = '', defaultCategory = '' })
     }
   };
 
+  const btn = 'inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium shadow-sm disabled:opacity-50';
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {auto.length > 0 && (
-        <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+        <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">
           Categories found automatically: {auto.map(([k, n]) => `${fmt(n)} ${HOW[k] || k}`).join(' · ')}. Check them in the list or the full report.
         </p>
       )}
       <div className="flex flex-wrap gap-2">
         {problems > 0 && (
           <button type="button" disabled={!!busy} onClick={() => download('problems')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 ring-1 ring-amber-200 text-[11px] font-bold hover:bg-amber-100 disabled:opacity-50">
-            <Download className="w-3.5 h-3.5" /> {busy === 'problems' ? 'Preparing…' : `Download ${fmt(problems)} skipped & existing products (CSV)`}
+            className={`${btn} border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200`}>
+            <Download className="h-4 w-4" /> {busy === 'problems' ? 'Preparing…' : `Skipped & existing (${fmt(problems)}) CSV`}
           </button>
         )}
         <button type="button" disabled={!!busy} onClick={() => download('all')}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold hover:bg-slate-200 disabled:opacity-50">
-          <Download className="w-3.5 h-3.5" /> {busy === 'all' ? 'Preparing…' : 'Full report (CSV)'}
+          className={`${btn} border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200`}>
+          <Download className="h-4 w-4" /> {busy === 'all' ? 'Preparing…' : 'Full report CSV'}
         </button>
       </div>
     </div>

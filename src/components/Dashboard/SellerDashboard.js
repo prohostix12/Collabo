@@ -12,7 +12,7 @@ import {
   ResponsiveContainer, ComposedChart, Area, Line, Bar, BarChart, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from 'recharts';
-import { BulkReport, categoryNote } from './BulkUploadReport';
+import BulkUploadDialog from './BulkUploadDialog';
 import { LOW_STOCK_LIMIT, isLowStock } from '../../utils/stock';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
@@ -3605,106 +3605,26 @@ const SellerDashboard = () => {
 
       {/* Bulk upload modal */}
       {showBulk && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={closeBulk}>
-          {/* Only the body scrolls, inside the rounded box, so its scrollbar (and arrows) isn't clipped by the corners. */}
-          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden pb-3" onClick={(e) => e.stopPropagation()}>
-            <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-700">
-              <h2 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2"><Upload className="w-4 h-4 text-orange-500" /> Bulk upload products</h2>
-              <button onClick={closeBulk} aria-label="Close" className="text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-2 space-y-4 text-xs">
-              <div className="rounded-xl bg-orange-50 dark:bg-orange-900/20 border border-orange-100 dark:border-orange-800 p-4 space-y-3">
-                <p className="font-semibold text-gray-700 dark:text-gray-200 leading-relaxed">
-                  1. Download the template, 2. fill in one row per product with the same details as the Add Product form (name, category, price, sale price, stock, photo links, description, delivery, highlights, specifications and more), 3. upload it here. You will see a preview before anything is saved.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={() => downloadTemplate('xlsx')} className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-2 rounded-lg transition-colors">
-                    <FileSpreadsheet className="w-3.5 h-3.5" /> Excel template (.xlsx)
-                  </button>
-                  <button onClick={() => downloadTemplate('csv')} className="flex items-center gap-1.5 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-semibold px-3 py-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors">
-                    <Download className="w-3.5 h-3.5" /> CSV template
-                  </button>
-                </div>
-              </div>
-
-              <label className="block cursor-pointer text-center bg-gray-50 dark:bg-gray-900 border border-dashed border-gray-300 dark:border-gray-600 hover:border-orange-400 rounded-xl py-5 px-3 font-semibold text-gray-500 dark:text-gray-300 transition-colors">
-                {bulkFile ? `${bulkFile.name} (${(bulkFile.size / 1024).toFixed(0)} KB)` : 'Choose your Excel (.xlsx) or CSV file'}
-                <input type="file" accept=".xlsx,.csv,text/csv" className="hidden" onChange={(e) => { setBulkFile(e.target.files[0] || null); setBulkPreview(null); e.target.value = ''; }} />
-              </label>
-
-              <div className="flex items-center gap-3">
-                <label className="font-semibold text-gray-500 dark:text-gray-400 flex-1">
-                  Stock to use when the file says 0 or blank
-                </label>
-                <input
-                  type="number" min="0" value={bulkStock}
-                  onChange={(e) => { setBulkStock(e.target.value); setBulkPreview(null); }}
-                  className="w-24 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl py-2 px-3 font-semibold focus:outline-none dark:text-white"
-                />
-              </div>
-
-              {bulkPreview && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    {[
-                      { key: 'new', n: bulkPreview.new_count ?? bulkPreview.created_count ?? 0, label: bulkPreview.dry_run === false ? 'imported' : 'will be added', box: 'bg-emerald-50 dark:bg-emerald-900/20', num: 'text-emerald-600', lab: 'text-emerald-700 dark:text-emerald-300', ring: 'ring-emerald-400' },
-                      { key: 'duplicate', n: bulkPreview.duplicate_count || 0, label: 'already exist', box: 'bg-amber-50 dark:bg-amber-900/20', num: 'text-amber-600', lab: 'text-amber-700 dark:text-amber-300', ring: 'ring-amber-400' },
-                      { key: 'skipped', n: bulkPreview.skipped_count || 0, label: 'skipped (see why)', box: 'bg-gray-100 dark:bg-gray-900', num: 'text-gray-600 dark:text-gray-200', lab: 'text-gray-500', ring: 'ring-gray-400' },
-                    ].map(t => (
-                      <button
-                        key={t.key} type="button" disabled={t.n === 0}
-                        onClick={() => setBulkFilter(bulkFilter === t.key ? 'all' : t.key)}
-                        className={`rounded-xl py-2 transition-all ${t.box} ${t.n === 0 ? 'opacity-60 cursor-default' : 'hover:shadow-md cursor-pointer'} ${bulkFilter === t.key ? `ring-2 ${t.ring}` : ''}`}
-                      >
-                        <div className={`text-lg font-bold ${t.num}`}>{t.n}</div>
-                        <div className={`text-[10px] font-semibold ${t.lab}`}>{t.label}</div>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="max-h-56 overflow-y-auto rounded-xl border border-gray-100 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-700">
-                    {(bulkPreview.items || []).filter(it => bulkFilter === 'all' || (bulkFilter === 'new' ? (it.status === 'new' || it.status === 'created') : it.status === bulkFilter)).map((it, i) => (
-                      <div key={i} className="flex items-center gap-2 px-3 py-2">
-                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${it.status === 'new' || it.status === 'created' ? 'bg-emerald-500' : it.status === 'duplicate' ? 'bg-amber-500' : 'bg-gray-400'}`} />
-                        <div className="w-11 h-11 rounded-lg bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 overflow-hidden flex items-center justify-center flex-shrink-0">
-                          {it.image ? (
-                            <img src={it.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
-                          ) : null}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="font-semibold text-gray-700 dark:text-gray-200 truncate">{it.name || it.handle}</div>
-                          <div className="text-[10px] text-gray-400 font-medium whitespace-normal">
-                            {it.status === 'new' || it.status === 'created'
-                              ? `${it.category}${categoryNote(it)} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
-                              : it.status === 'duplicate' && it.existing_id
-                                ? `Already in your products as "${it.existing_name}" (ID ${it.existing_id}) · left unchanged`
-                                : it.reason}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <BulkReport preview={bulkPreview} defaultStock={bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0))} />
-                  {bulkPreview.new_count > 0 && bulkPreview.dry_run && (
-                    <p className="text-[11px] font-medium text-amber-600">New products are reviewed by our team before they go live.</p>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button onClick={closeBulk} className="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 font-semibold text-gray-600 dark:text-gray-300">Cancel</button>
-                {bulkPreview && bulkPreview.dry_run && bulkPreview.new_count > 0 ? (
-                  <button disabled={bulkBusy} onClick={() => sendBulk(false)} className="px-4 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-semibold disabled:opacity-50">
-                    {bulkBusy ? (bulkProgress ? `Importing ${bulkProgress.done.toLocaleString('en-IN')} / ${bulkProgress.total.toLocaleString('en-IN')}…` : 'Importing...') : `Import ${bulkPreview.new_count.toLocaleString('en-IN')} product${bulkPreview.new_count === 1 ? '' : 's'}`}
-                  </button>
-                ) : (
-                  <button disabled={bulkBusy || !bulkFile} onClick={() => sendBulk(true)} className="px-4 py-2.5 rounded-xl bg-gray-900 hover:bg-black text-white font-semibold disabled:opacity-50">
-                    {bulkBusy ? 'Checking...' : 'Preview'}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <BulkUploadDialog
+          intro="Fill in one row per product with the same details as the Add Product form: name, category, price, sale price, stock, photo links, description, delivery, highlights, specifications and more."
+          templates={[
+            { label: 'Excel template (.xlsx)', onClick: () => downloadTemplate('xlsx'), icon: 'sheet' },
+            { label: 'CSV template', onClick: () => downloadTemplate('csv') },
+          ]}
+          file={bulkFile}
+          onFile={(f) => { setBulkFile(f); setBulkPreview(null); }}
+          stock={bulkStock}
+          onStock={(v) => { setBulkStock(v); setBulkPreview(null); }}
+          preview={bulkPreview}
+          filter={bulkFilter}
+          onFilter={setBulkFilter}
+          busy={bulkBusy}
+          progress={bulkProgress}
+          onPreview={() => sendBulk(true)}
+          onImport={() => sendBulk(false)}
+          onClose={closeBulk}
+          note="New products are reviewed by our team before they go live."
+        />
       )}
 
       {/* Add/Edit Product — rendered as a full page, not a popup modal */}
