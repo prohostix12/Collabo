@@ -188,6 +188,7 @@ class BulkUploadReportTests(TestCase):
         summary = {r[0]: r[1] for r in wb['Summary'].iter_rows(values_only=True) if r and r[0]}
         self.assertEqual((summary['Will be added'], summary['Already exist'], summary['Skipped']), (3, 1, 2))
         self.assertEqual(summary['File'], 'p.csv')
+        self.assertEqual(wb['Summary']['A1'].value, 'Bulk upload report')
 
     def test_report_works_when_nothing_is_new_and_only_for_the_uploader(self):
         res = self.preview([self.rows()[3]])

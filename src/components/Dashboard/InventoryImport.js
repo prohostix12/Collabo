@@ -82,8 +82,8 @@ const NotFoundDownload = ({ count, checkId, importId, className = '' }) => {
   const go = async () => {
     setBusy(true);
     await (importId
-      ? saveCsv(`/ecommerce/inventory/imports/${importId}/not-found/`, {}, `not-in-catalog-upload-${importId}.csv`)
-      : saveCsv('/ecommerce/inventory/import/not-found/', { check_id: checkId }, 'not-in-catalog.csv'));
+      ? saveCsv(`/ecommerce/inventory/imports/${importId}/not-found/`, {}, `not-in-catalog-upload-${importId}.xlsx`)
+      : saveCsv('/ecommerce/inventory/import/not-found/', { check_id: checkId }, 'not-in-catalog.xlsx'));
     setBusy(false);
   };
   return (
@@ -94,7 +94,7 @@ const NotFoundDownload = ({ count, checkId, importId, className = '' }) => {
       title="Lines of the file that match no product in the catalog, with all their columns"
       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 ring-1 ring-amber-200 text-xs font-bold hover:bg-amber-100 disabled:opacity-50 ${className}`}
     >
-      <Download className="w-3.5 h-3.5" /> {busy ? 'Preparing…' : `Download ${fmt(count)} products not in catalog (CSV)`}
+      <Download className="w-3.5 h-3.5" /> {busy ? 'Preparing…' : `Download ${fmt(count)} products not in catalog (Excel)`}
     </button>
   );
 };

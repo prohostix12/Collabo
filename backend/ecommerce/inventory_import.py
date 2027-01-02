@@ -25,6 +25,7 @@ import os
 import re
 import time
 import uuid
+from collections import Counter
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -37,7 +38,7 @@ from rest_framework.response import Response
 
 from accounts.rbac import user_has_any_permission
 from .models import InventoryImport, InventoryImportChange, InventoryMovement, Product, ProductVariant
-from .views import IMPORT_DIR, MAX_IMPORT_BYTES, MAX_IMPORT_MB, _read_upload_rows
+from .views import IMPORT_DIR, MAX_IMPORT_BYTES, MAX_IMPORT_MB, _read_upload_rows, _report_xlsx
 
 MAX_ROWS = 20000
 DEFAULT_BATCH = 500
@@ -593,6 +594,36 @@ def download_inventory_import(request, pk):
 
 # ---------------------------------------------------------------- lines not in the catalog
 
+def _why_not_found(reason):
+    return 'Same name, different SKU' if 'same name but its own SKU' in (reason or '') else 'Not in the catalog'
+
+
+def _not_found_file(request, columns, lines, file_name, note, summary):
+    """The lines that found no product, as a formatted Excel file (or ?output=csv):
+    Line, Why, Title, SKU and the full reason first, then the file's own columns."""
+    if request.query_params.get('output') == 'csv':
+        return _not_found_csv(columns, lines, file_name, note)
+    lines = list(lines)
+    cols = list(dict.fromkeys(columns))
+    for _, _, data in lines:
+        cols += [k for k in data if k not in cols]
+    title_col = next((c for c in cols if c.lower() in {t.lower() for t in TITLE_COLUMNS}), 'Title')
+    sku_col = next((c for c in cols if c.lower() in {t.lower() for t in SKU_COLUMNS}), 'SKU')
+    rest = [c for c in cols if c not in (title_col, sku_col)]
+    header = ['Line', 'Why', 'Title', 'SKU', 'Reason (details)', *rest]
+    rows = [[line, _why_not_found(reason), data.get(title_col, ''), data.get(sku_col, ''), reason, *[data.get(c, '') for c in rest]]
+            for line, reason, data in lines]
+    why = Counter(_why_not_found(reason) for _, reason, _ in lines)
+    now = timezone.localtime()
+    checked = f'{now:%Y-%m-%d %H:%M} {now.tzname() or ""}'.strip()
+    content = _report_xlsx(header, rows, summary, why, file_name, checked, title='Inventory upload: products not in the catalog',
+                           fixed=5, freeze='D2', numeric={'Line': int})
+    base = re.sub(r'[^A-Za-z0-9._-]+', '-', os.path.splitext(file_name or 'inventory')[0]).strip('-') or 'inventory'
+    resp = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    resp['Content-Disposition'] = f'attachment; filename="not-in-catalog-{base}.xlsx"'
+    return resp
+
+
 def _not_found_csv(columns, lines, file_name, note):
     """CSV of the lines that found no product: Line, Reason, then the file's own columns,
     so it can be filled in and used for the product bulk upload."""
@@ -629,7 +660,8 @@ def download_preview_not_found(request):
     rows_by_line = {line: row for line, row in rows}
     missing = [(p['row_number'], p['message'], _row_data(p, rows_by_line, whole)) for p in plans if p['status'] == 'not_found']
     note = f'{len(missing):,} of {len(rows):,} lines of {saved.get("file_name", "the file")} match no product (checked {timezone.localtime():%Y-%m-%d %H:%M})'
-    return _not_found_csv(saved.get('columns') or [], missing, saved.get('file_name', ''), note)
+    summary = [('Lines in the file', len(rows)), ('Not in the catalog', len(missing))]
+    return _not_found_file(request, saved.get('columns') or [], missing, saved.get('file_name', ''), note, summary)
 
 
 @api_view(['GET'])
@@ -646,4 +678,6 @@ def download_import_not_found(request, pk):
         missing.append((c.row_number, c.message, data))
     who = imp.uploaded_by.username if imp.uploaded_by else 'unknown'
     note = f'{len(missing):,} lines of upload #{imp.id} ({imp.file_name}, by {who} on {timezone.localtime(imp.created_at):%Y-%m-%d %H:%M}) matched no product'
-    return _not_found_csv(imp.file_columns or [], missing, imp.file_name, note)
+    summary = [('Upload', f'#{imp.id} by {who}, {timezone.localtime(imp.created_at):%Y-%m-%d %H:%M}'),
+               ('Lines in the upload', imp.total_rows), ('Not in the catalog', len(missing))]
+    return _not_found_file(request, imp.file_columns or [], missing, imp.file_name, note, summary)

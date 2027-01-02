@@ -3543,7 +3543,7 @@ TEMPLATE_COLUMNS = [
     ('Brand', False, 18, 'Optional. Brand name.'),
     ('Price', True, 12, 'Required. Regular price (MRP) in INR, numbers only.'),
     ('Sale Price', False, 12, 'Optional. Selling price in INR. Must be lower than Price. Leave blank for no discount.'),
-    ('Stock', False, 10, 'Quantity in stock (whole number). If blank or 0, the default stock you choose when uploading is used.'),
+    ('Stock', False, 10, 'Quantity in stock (whole number). If blank, 0 is used and the product shows as out of stock.'),
     ('Main Image', True, 42, 'Required. Web link to the main photo (starts with https://).'),
     ('Additional Images', False, 42, 'Optional. More photo links (https://...), separated by commas.'),
     ('Description', True, 52, 'Required. Product description.'),
@@ -3850,7 +3850,7 @@ def import_template(request):
         ('2. Orange headings are required (Product Name, Category, Price, Main Image, Description). Grey headings are optional.', False),
         ('3. Category: pick from the dropdown. Only existing categories can be used; uploading never creates new ones.', False),
         ('4. Price is the regular price (MRP). Sale Price is the selling price and must be lower than Price; leave it blank for no discount.', False),
-        ('5. Stock is a whole number. If it is blank or 0, the default stock you choose on the upload screen is used.', False),
+        ('5. Stock is a whole number. If it is blank, 0 is used and the product shows as out of stock.', False),
         ('6. Photos must be web links (https://...). Main Image is the first photo; put more links in Additional Images, separated by commas.', False),
         ('7. Highlights, Offers and Specifications can hold several values: put each on its own line (Alt+Enter in Excel) or separate them with |.', False),
         ('    Specifications are "Name: Value" pairs, for example:  Material: Stainless Steel | Color: Black', False),
@@ -4421,15 +4421,21 @@ _REPORT_WIDTHS = {
     'Title': 50, 'Body (HTML)': 40, 'Description': 40, 'Handle': 34, 'Tags': 30, 'Type': 24, 'Product Category': 40,
     'Image Src': 40, 'Variant Image': 40, 'Main Image': 40, 'Additional Images': 40, 'Vendor': 18, 'Source File': 34,
     'Variant SKU': 30, 'SKU': 30, 'Product Name': 50, 'Category': 26,
+    'Line': 8, 'HS Code': 12, 'COO': 8, 'Location': 20, 'Bin name': 14,
 }
+# File columns whose values are numbers (written as numbers, so Excel doesn't flag "number stored as text").
+_NUMERIC_WORDS = ('available', 'on hand', 'stock', 'quantity', 'incoming', 'committed', 'unavailable', 'price', 'grams', 'position')
 _RESULT_STYLE = {'Skipped': ('FDE2E2', '991B1B'), 'Already exists': ('FEF3C7', '92400E'), 'Will be added': ('DCFCE7', '166534')}
 
 
-def _report_xlsx(header, rows, summary, why, file_name, checked):
-    """The report as a formatted Excel file: sensible widths, one line per row (long text
-    stays in the cell instead of making rows tall), a frozen header with filters, the
-    product columns fixed while scrolling, coloured results, and a Summary sheet.
-    Written in openpyxl's low-memory mode, since a report can hold thousands of rows."""
+def _report_xlsx(header, rows, summary, why, file_name, checked, title='Bulk upload report', fixed=12, freeze='E2',
+                 numeric=None):
+    """A report as a formatted Excel file: sensible widths, one line per row (long text
+    stays in the cell instead of making rows tall), a frozen header with filters, the key
+    columns fixed while scrolling (freeze), coloured results, and a Summary sheet.
+    The first `fixed` columns are the report's own; after them come the file's columns,
+    left out when empty for every row. Written in openpyxl's low-memory mode, since a
+    report can hold thousands of rows. Also used by the inventory upload's downloads."""
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell
     from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -4437,7 +4443,6 @@ def _report_xlsx(header, rows, summary, why, file_name, checked):
     from openpyxl.utils import get_column_letter
 
     # Leave out file columns that are empty for every product (Shopify exports have many).
-    fixed = 12
     keep = list(range(fixed)) + [c for c in range(fixed, len(header)) if any(str(r[c]).strip() for r in rows)]
     header = [header[c] for c in keep]
     rows = [[r[c] for c in keep] for r in rows]
@@ -4448,39 +4453,40 @@ def _report_xlsx(header, rows, summary, why, file_name, checked):
         v = ILLEGAL_CHARACTERS_RE.sub('', ' '.join(str(v).split()))  # one line: no tall rows
         return v[:32000]
 
-    def number(v, kind=int):
-        try:
-            return kind(v) if str(v).strip() != '' else ''
-        except (TypeError, ValueError):
-            return text(v)
-
     wb = Workbook(write_only=True)
     ws = wb.create_sheet('Products')
-    for col, title in enumerate(header, start=1):
-        ws.column_dimensions[get_column_letter(col)].width = _REPORT_WIDTHS.get(title, max(12, min(len(title) + 3, 34)))
-    ws.freeze_panes = 'E2'  # header row, and Line / Result / Why / Product name stay in view
+    for col, name in enumerate(header, start=1):
+        ws.column_dimensions[get_column_letter(col)].width = _REPORT_WIDTHS.get(name, max(12, min(len(name) + 3, 34)))
+    ws.freeze_panes = freeze  # the header row, and the key columns, stay in view
     ws.auto_filter.ref = f'A1:{get_column_letter(len(header))}{len(rows) + 1}'
 
     head_font, head_fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1F2937')
     head_align = Alignment(vertical='center')
     cells = []
-    for title in header:
-        c = WriteOnlyCell(ws, value=title)
+    for name in header:
+        c = WriteOnlyCell(ws, value=name)
         c.font, c.fill, c.alignment = head_font, head_fill, head_align
         cells.append(c)
     ws.append(cells)
 
     styles = {k: (PatternFill('solid', fgColor=bg), Font(bold=True, color=fg)) for k, (bg, fg) in _RESULT_STYLE.items()}
-    numeric = {'Line in file': int, 'Existing product ID': int, 'Existing stock': int, 'Existing price': float}
+    numeric = dict(numeric or {'Line in file': int, 'Existing product ID': int, 'Existing stock': int, 'Existing price': float})
+    for col, name in enumerate(header):
+        if col >= fixed and name not in numeric and any(w in name.lower() for w in _NUMERIC_WORDS):
+            numeric[name] = float
+    as_number = lambda v, kind: (int(float(v)) if kind is int else (int(float(v)) if float(v).is_integer() else float(v)))
     for r in rows:
         out = []
-        for title, v in zip(header, r):
-            value = number(v, numeric[title]) if title in numeric else text(v)
-            if title == 'Result' and v in styles:
+        for name, v in zip(header, r):
+            if name in numeric and re.fullmatch(r'-?\d+(\.\d+)?', str(v).strip().replace(',', '')):
+                value = as_number(str(v).strip().replace(',', ''), numeric[name])
+            else:
+                value = text(v)
+            if name == 'Result' and v in styles:
                 c = WriteOnlyCell(ws, value=value)
                 c.fill, c.font = styles[v]
                 out.append(c)
-            elif title == 'Why':
+            elif name == 'Why':
                 c = WriteOnlyCell(ws, value=value)
                 c.font = Font(bold=True)
                 out.append(c)
@@ -4491,9 +4497,9 @@ def _report_xlsx(header, rows, summary, why, file_name, checked):
     sm = wb.create_sheet('Summary')
     sm.column_dimensions['A'].width = 42
     sm.column_dimensions['B'].width = 14
-    title = WriteOnlyCell(sm, value='Bulk upload report')
-    title.font = Font(bold=True, size=14)
-    sm.append([title])
+    heading = WriteOnlyCell(sm, value=title)
+    heading.font = Font(bold=True, size=14)
+    sm.append([heading])
     sm.append(['File', text(file_name)])
     sm.append(['Checked', checked])
     sm.append([])

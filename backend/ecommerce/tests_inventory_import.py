@@ -217,7 +217,7 @@ class InventoryImportTests(TestCase):
         res = self.preview(self.admin, [line('Never Uploaded', 'ghost_sku', '10', hs='1234')])
         self.assertEqual((res.data['updated'], res.data['not_found']), (0, 1))
         self.assertIsNone(res.data['upload_id'])
-        header, rows = self.not_found_csv(self.client.get(reverse('inventory-preview-not-found'), {'check_id': res.data['check_id']}))
+        header, rows = self.not_found_csv(self.client.get(reverse('inventory-preview-not-found'), {'check_id': res.data['check_id'], 'output': 'csv'}))
         self.assertEqual(header, ['Line', 'Reason', *HEADER])
         self.assertEqual(len(rows), 1)
         got = dict(zip(header, rows[0]))
@@ -232,16 +232,38 @@ class InventoryImportTests(TestCase):
     def test_history_download_lists_lines_not_in_catalog(self):
         imp = self.apply_all(self.preview(self.admin, self.file_rows()).data)
         self.assertEqual(imp.file_columns, HEADER)
-        header, rows = self.not_found_csv(self.client.get(reverse('inventory-import-not-found', args=[imp.id])))
+        header, rows = self.not_found_csv(self.client.get(reverse('inventory-import-not-found', args=[imp.id]), {'output': 'csv'}))
         self.assertEqual(header, ['Line', 'Reason', *HEADER])
         self.assertEqual([dict(zip(header, r))['SKU'] for r in rows], ['ghost_sku'])
         self.assertEqual(dict(zip(header, rows[0]))['Location'], 'Shop Location')
         # Uploads made before whole lines were kept still give name and SKU.
         InventoryImportChange.objects.filter(upload=imp).update(row_data={})
         InventoryImport.objects.filter(pk=imp.pk).update(file_columns=[])
-        header, rows = self.not_found_csv(self.client.get(reverse('inventory-import-not-found', args=[imp.id])))
+        header, rows = self.not_found_csv(self.client.get(reverse('inventory-import-not-found', args=[imp.id]), {'output': 'csv'}))
         self.assertEqual(header, ['Line', 'Reason', 'Source File', 'Title', 'SKU'])
         self.assertEqual(rows[0][2:], ['inventory_export_1.csv', 'Never Uploaded', 'ghost_sku'])
         # Other sellers can't download it.
         self.client.force_authenticate(self.other)
         self.assertEqual(self.client.get(reverse('inventory-import-not-found', args=[imp.id])).status_code, 404)
+
+
+    def test_not_found_download_is_a_formatted_excel_file(self):
+        import openpyxl
+        res = self.preview(self.admin, [line('Never Uploaded', 'ghost_sku', '10', hs='1234'), line('Foil Rose', 'rose_1pc', '239')])
+        res = self.client.get(reverse('inventory-preview-not-found'), {'check_id': res.data['check_id']})
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('not-in-catalog-inventory.xlsx', res['Content-Disposition'])
+        wb = openpyxl.load_workbook(io.BytesIO(res.content))
+        self.assertEqual(wb.sheetnames, ['Products', 'Summary'])
+        ws = wb['Products']
+        head = [c.value for c in ws[1]]
+        self.assertEqual(head[:5], ['Line', 'Why', 'Title', 'SKU', 'Reason (details)'])
+        self.assertNotIn('On hand (new)', head)  # empty for every line, so left out
+        self.assertEqual(ws.freeze_panes, 'D2')
+        row = dict(zip(head, [c.value for c in ws[2]]))
+        self.assertEqual((row['Line'], row['Why'], row['Title'], row['SKU']), (2, 'Not in the catalog', 'Never Uploaded', 'ghost_sku'))
+        self.assertEqual(row['Available (not editable)'], 10)  # a number, not text
+        self.assertEqual(ws.max_row, 2)
+        summary = {r[0]: r[1] for r in wb['Summary'].iter_rows(values_only=True) if r and r[0]}
+        self.assertEqual((summary['Lines in the file'], summary['Not in the catalog'], summary['File']), (2, 1, 'inventory.csv'))
+        self.assertEqual(wb['Summary']['A1'].value, 'Inventory upload: products not in the catalog')
