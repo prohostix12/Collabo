@@ -3635,6 +3635,18 @@ def _is_web_link(u):
     return u.lower().startswith(('http://', 'https://'))
 
 
+def _template_sku(row):
+    """The SKU of a Collabo-template row: its SKU column, or "SKU: ..." in Specifications."""
+    sku = (row.get('SKU') or '').strip()
+    if sku:
+        return sku
+    for part in _split_items((row.get('Specifications') or '').strip()):
+        name, sep, value = part.partition(':')
+        if sep and name.strip().lower() == 'sku' and value.strip():
+            return value.strip()
+    return ''
+
+
 def _collabo_product(row, find_category, default_stock):
     """Check one row of the Collabo template with the same rules as the Add Product form.
     find_category(text) gives (category, how, from) like CategoryMatcher.match.
@@ -4015,35 +4027,71 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
 
     # name -> the product you already have, so the preview can say which one matched
     existing_by_title = {}
-    for pid, pname, pprice, pdisc, pstock, pimage in Product.objects.filter(seller=user).order_by('id').values_list(
-            'id', 'name', 'price', 'discount_price', 'stock', 'image'):
+    for pid, pname, pprice, pdisc, pstock, pimage, psku, pspecs in Product.objects.filter(seller=user).order_by('id').values_list(
+            'id', 'name', 'price', 'discount_price', 'stock', 'image', 'sku', 'specifications'):
+        spec_sku = next((str(sp.get('value') or '') for sp in (pspecs or [])
+                         if isinstance(sp, dict) and str(sp.get('name', '')).strip().lower() == 'sku'), '')
         existing_by_title.setdefault(pname.lower(), {
             'existing_id': pid, 'existing_name': pname, 'existing_price': str(pdisc or pprice),
-            'existing_stock': pstock,
+            'existing_stock': pstock, 'existing_sku': (psku or spec_sku or '').strip(),
             'image': pimage if pimage and not pimage.startswith('data:') else '',
         })
-    seen_titles = set()
     existing_by_sku = _existing_skus(user)
-    seen_skus = {}  # sku -> line of the file that will add it
+    seen_titles = {}  # name (lower case) -> (line, sku) of the line of this file that will add it
+    seen_skus = {}    # sku (lower case) -> (line, name) of that line
 
-    def sku_problem(sku, item):
-        """Marks the item "already exists" (not added) when its SKU is taken, by a product in the
-        store or by an earlier line of this file; True if so."""
-        key = (sku or '').strip().lower()
-        if not key:
-            return False
-        if key in existing_by_sku:
-            found = dict(existing_by_sku[key])
-            where = found.pop('_where', '')
-            item.update(status='duplicate', sku=sku.strip(), **found,
-                        reason=f'SKU "{sku.strip()}" is already used by product #{found["existing_id"]} '
-                               f'"{found["existing_name"]}"{where}')
+    def known_product(title, sku, item):
+        """Decides the products you already have. The name AND the SKU match one product in the
+        store (or an earlier line of this file): it already exists. Only the name, or only the
+        SKU, matches: skipped, saying which. When one side has no SKU the name decides.
+        Returns True when the item is decided (not added)."""
+        sku = (sku or '').strip()
+        name_key, sku_key = title.lower(), sku.lower()
+        by_name = existing_by_title.get(name_key)
+        by_sku = existing_by_sku.get(sku_key) if sku_key else None
+        if by_name:
+            info = {k: v for k, v in by_name.items() if k != 'existing_sku'}
+            store_sku, ref = by_name['existing_sku'], f'product #{by_name["existing_id"]} "{by_name["existing_name"]}"'
+            if by_sku and by_sku['existing_id'] == by_name['existing_id']:
+                item.update(status='duplicate', sku=sku, why='Same name and SKU as a product in the store', **info,
+                            reason=f'Already in the store as {ref}, with the same SKU "{sku}"')
+            elif not sku_key or not store_sku:
+                item.update(status='duplicate', sku=sku, why='Same name as a product in the store (no SKU to compare)', **info,
+                            reason=(f'A product with this name is already in the store ({ref}); the file has no SKU to compare'
+                                    if not sku_key else f'A product with this name is already in the store ({ref}), which has no SKU to compare'))
+            else:
+                item.update(status='skipped', sku=sku, why='Same name, different SKU', **info,
+                            reason=f'Same name as {ref}, but a different SKU (store: "{store_sku}", file: "{sku}")')
             return True
-        if key in seen_skus:
-            item.update(status='duplicate', sku=sku.strip(),
-                        reason=f'SKU "{sku.strip()}" is repeated: line {seen_skus[key]} of this file has it (only the first is added)')
+        if by_sku:
+            found = dict(by_sku)
+            where = found.pop('_where', '')
+            item.update(status='skipped', sku=sku, why='Same SKU, different name', **found,
+                        reason=f'SKU "{sku}" is already used by product #{found["existing_id"]} "{found["existing_name"]}"{where}, '
+                               f'which has a different name')
+            return True
+        if name_key in seen_titles:
+            line, seen_sku = seen_titles[name_key]
+            if not sku_key or not seen_sku or seen_sku.lower() == sku_key:
+                item.update(status='duplicate', sku=sku, why='Repeated in this file',
+                            reason=f'Line {line} of this file has the same product (only the first is added)')
+            else:
+                item.update(status='skipped', sku=sku, why='Same name, different SKU in this file',
+                            reason=f'Line {line} of this file has the same name with a different SKU (line {line}: "{seen_sku}", this line: "{sku}")')
+            return True
+        if sku_key and sku_key in seen_skus:
+            line, seen_name = seen_skus[sku_key]
+            item.update(status='skipped', sku=sku, why='Same SKU, different name in this file',
+                        reason=f'SKU "{sku}" is used by line {line} of this file for a different product ("{seen_name}")')
             return True
         return False
+
+    def remember(title, sku, line):
+        """The line will add this product: later lines are compared with it."""
+        sku = (sku or '').strip()
+        seen_titles[title.lower()] = (line, sku)
+        if sku:
+            seen_skus[sku.lower()] = (line, title)
 
     items, to_create, rows_of = [], [], {}
     for handle, rows in groups.items():
@@ -4056,12 +4104,8 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
             if not title:
                 item.update(status='skipped', reason='Missing Product Name')
                 continue
-            if title.lower() in existing_by_title:
-                item.update(status='duplicate', reason='A product with this name already exists',
-                            **existing_by_title[title.lower()])
-                continue
-            if title.lower() in seen_titles:
-                item.update(status='duplicate', reason='Repeated earlier in this file (only the first is added)')
+            sku = _template_sku(row)
+            if known_product(title, sku, item):
                 continue
             fields, reason = _collabo_product(
                 row, lambda cat: (chosen[handle], 'chosen', cat) if handle in chosen
@@ -4070,14 +4114,9 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
                 item.update(status='skipped', reason=reason, file_category=(row.get('Category') or '').strip(),
                             category_missing=reason.startswith(('No existing category', 'Missing Category')))
                 continue
-            sku = (row.get('SKU') or '').strip() or next(
-                (str(sp.get('value', '')) for sp in fields['specs'] if str(sp.get('name', '')).strip().lower() == 'sku'), '')
-            if sku_problem(sku, item):
-                continue
             if sku:
-                seen_skus[sku.strip().lower()] = item['line']
-                item['sku'] = sku.strip()
-            seen_titles.add(title.lower())
+                item['sku'] = sku
+            remember(title, sku, item['line'])
             item.update(category=fields['cat_name'], brand=fields['vendor'], price=str(fields['discount_price'] or fields['price']),
                         stock=fields['stock'], variants=0, images=len(fields['images']), image=fields['image'],
                         file_category=(row.get('Category') or '').strip(), category_how=fields['cat_how'],
@@ -4105,15 +4144,8 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
         if (main.get('Published') or '').strip().upper() == 'FALSE':
             item.update(status='skipped', reason='Not published')
             continue
-        if title.lower() in existing_by_title:
-            item.update(status='duplicate', reason='A product with this name already exists',
-                        **existing_by_title[title.lower()])
-            continue
-        if title.lower() in seen_titles:
-            item.update(status='duplicate', reason='Repeated earlier in this file (only the first is added)')
-            continue
         file_sku = _first_value(main, 'Variant SKU')
-        if sku_problem(file_sku, item):
+        if known_product(title, file_sku, item):
             continue
 
         try:
@@ -4182,9 +4214,8 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
                 specs.append({'name': label, 'value': value})
 
         vendor = (_first_value(main, 'Vendor') or 'Unknown')[:100]
-        seen_titles.add(title.lower())
+        remember(title, file_sku, item['line'])
         if file_sku:
-            seen_skus[file_sku.strip().lower()] = item['line']
             item['sku'] = file_sku.strip()
         item.update(category=cat_name, brand=vendor, price=str(discount_price or price), stock=stock, variants=variant_count,
                     images=len(images), image=main_image, file_category=cat_raw, category_how=cat_how, category_from=cat_from)
@@ -4388,10 +4419,8 @@ def _why(item):
     reason, status = item.get('reason') or '', item['status']
     if status in ('new', 'created'):
         return 'Will be added'
-    if reason.startswith('SKU "'):
-        return 'Same SKU as a product in the store' if 'already used by product' in reason else 'Same SKU repeated in this file'
-    if status == 'duplicate':
-        return 'Same name as a product in the store' if item.get('existing_id') else 'Same name repeated in this file'
+    if item.get('why'):  # set where the name and SKU are compared
+        return item['why']
     for start, label in _WHY_SKIPPED:
         if label and reason.startswith(start):
             return label

@@ -86,9 +86,9 @@ const ItemRow = ({ it, done, categoryOptions, chosen, onChoose, disabled }) => {
   const meta = RESULTS.find((r) => r.key === kind) || RESULTS[2];
   const detail = kind === 'new'
     ? `${it.category}${categoryNote(it)} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
-    : kind === 'duplicate' && it.existing_id && !(it.reason || '').startsWith('SKU "')
-      ? `Already in the catalog as "${it.existing_name}" (ID ${it.existing_id}) · ₹${it.existing_price} · stock ${it.existing_stock} · left unchanged`
-      : it.reason;  // same SKU as a product in the store, or a name / SKU repeated in the file
+    : kind === 'duplicate' && it.existing_id
+      ? `${it.reason} · ₹${it.existing_price} · stock ${it.existing_stock} · left unchanged`
+      : it.reason;  // skipped (same name but another SKU, same SKU but another name, …) or repeated in the file
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <div className="h-10 w-10 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">

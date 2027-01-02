@@ -149,7 +149,7 @@ class BulkUploadReportTests(TestCase):
         self.assertEqual([(r['Product name'], r['Result']) for r in rows],
                          [('Mystery', 'Skipped'), ('Free', 'Skipped'), ('Old Bottle', 'Already exists')])
         self.assertIn('No existing category matches "Zzz"', rows[0]['Reason (details)'])
-        self.assertEqual([r['Why'] for r in rows], ['No matching category', 'Invalid price', 'Same name as a product in the store'])
+        self.assertEqual([r['Why'] for r in rows], ['No matching category', 'Invalid price', 'Same name as a product in the store (no SKU to compare)'])
         self.assertIn('Why,Products', self.text)  # a count per reason at the bottom
         self.assertIn('No matching category,1', self.text)
         self.assertIn('Invalid price', rows[1]['Reason (details)'])
@@ -210,7 +210,8 @@ class BulkUploadReportTests(TestCase):
 
 
 class BulkUploadSameSkuTests(TestCase):
-    """A product whose SKU is already in the catalog, or earlier in the file, already exists: not added."""
+    """Already exists only when the name AND the SKU match one product. Only the name, or only
+    the SKU, matching: skipped, saying which. With no SKU on one side, the name decides."""
 
     def setUp(self):
         Category.objects.all().delete()
@@ -225,6 +226,7 @@ class BulkUploadSameSkuTests(TestCase):
         from .models import ProductVariant
         ProductVariant.objects.create(product=shirt, attributes={'Size': 'M'}, price=50, stock=1, sku='SHIRT-M')
         self.bear = mk('Old Bear', self.seller, specifications=[{'name': 'SKU', 'value': 'bear_old'}])
+        self.lamp = mk('Old Lamp', self.seller)  # no SKU
         self.client = APIClient()
 
     def preview(self, user, rows):
@@ -236,39 +238,68 @@ class BulkUploadSameSkuTests(TestCase):
         f = SimpleUploadedFile('p.csv', buf.getvalue().encode(), content_type='text/csv')
         res = self.client.post(reverse('import-shopify-csv'), {'file': f, 'dry_run': 'true'}, format='multipart')
         self.assertEqual(res.status_code, 200, res.data)
-        return {i['name']: i for i in res.data['items']}
+        return {(i['name'], i['line']): i for i in res.data['items']}
 
     def row(self, name, sku):
-        return {'Handle': name.lower().replace(' ', '-'), 'Title': name, 'Type': 'Home & Kitchen', 'Variant SKU': sku,
-                'Variant Price': '100', 'Image Src': 'https://example.com/a.jpg'}
+        self.n = getattr(self, 'n', 0) + 1  # one handle per row: rows sharing a handle are one product's options
+        return {'Handle': f'{name.lower().replace(" ", "-")}-{self.n}', 'Title': name, 'Type': 'Home & Kitchen',
+                'Variant SKU': sku, 'Variant Price': '100', 'Image Src': 'https://example.com/a.jpg'}
 
-    def test_same_sku_as_the_catalog_or_earlier_in_the_file_already_exists(self):
-        items = self.preview(self.admin, [
-            self.row('New Mug', ' mug-1 '),      # product SKU, other case and spaces
-            self.row('New Shirt', 'SHIRT-M'),     # a variant's SKU
-            self.row('New Bear', 'BEAR_OLD'),     # SKU only in an older product's specifications
-            self.row('Plate A', 'PLATE-9'),
-            self.row('Plate B', 'plate-9'),       # repeats line 5's SKU
-            self.row('Bowl', ''),                 # no SKU: fine
+    def test_name_and_sku_compared_with_the_store(self):
+        items = self.preview(self.seller, [
+            self.row('Old Mug', ' mug-1 '),     # 2: same name, same SKU (other case, spaces) -> exists
+            self.row('old shirt', 'SHIRT-M'),   # 3: same name, the SKU of one of its variants -> exists
+            self.row('Old Bear', 'BEAR_OLD'),   # 4: SKU kept in the specifications -> exists
+            self.row('Old Mug', 'MUG-2'),       # 5: same name, different SKU -> skipped
+            self.row('New Mug', 'MUG-1'),       # 6: same SKU, different name -> skipped
+            self.row('Old Lamp', 'LAMP-1'),     # 7: the store's product has no SKU -> exists by name
+            self.row('Old Bear', ''),           # 8: the file has no SKU -> exists by name
+            self.row('Bowl', 'BOWL-1'),         # 9: new
         ])
-        self.assertEqual({n: i['status'] for n, i in items.items()},
-                         {'New Mug': 'duplicate', 'New Shirt': 'duplicate', 'New Bear': 'duplicate',
-                          'Plate A': 'new', 'Plate B': 'duplicate', 'Bowl': 'new'})
-        self.assertIn(f'already used by product #{self.mug.id} "Old Mug"', items['New Mug']['reason'])
-        self.assertEqual(items['New Mug']['existing_id'], self.mug.id)
-        self.assertIn('(one of its variants)', items['New Shirt']['reason'])
-        self.assertIn(f'#{self.bear.id}', items['New Bear']['reason'])
-        self.assertIn('line 5 of this file', items['Plate B']['reason'])
+        status = {k[1]: i['status'] for k, i in items.items()}
+        self.assertEqual(status, {2: 'duplicate', 3: 'duplicate', 4: 'duplicate', 5: 'skipped', 6: 'skipped',
+                                  7: 'duplicate', 8: 'duplicate', 9: 'new'})
+        by_line = {k[1]: i for k, i in items.items()}
+        self.assertEqual(by_line[2]['why'], 'Same name and SKU as a product in the store')
+        self.assertEqual(by_line[2]['existing_id'], self.mug.id)
+        self.assertEqual(by_line[5]['why'], 'Same name, different SKU')
+        self.assertIn(f'product #{self.mug.id} "Old Mug", but a different SKU (store: "MUG-1", file: "MUG-2")', by_line[5]['reason'])
+        self.assertEqual(by_line[6]['why'], 'Same SKU, different name')
+        self.assertIn(f'SKU "MUG-1" is already used by product #{self.mug.id} "Old Mug", which has a different name', by_line[6]['reason'])
+        self.assertEqual(by_line[7]['why'], 'Same name as a product in the store (no SKU to compare)')
+        self.assertIn('which has no SKU to compare', by_line[7]['reason'])
+        self.assertIn('the file has no SKU to compare', by_line[8]['reason'])
 
-    def test_a_seller_is_only_blocked_by_their_own_skus(self):
+    def test_name_and_sku_compared_within_the_file(self):
+        items = self.preview(self.admin, [
+            self.row('Plate', 'PLATE-9'),   # 2: new
+            self.row('Plate', 'plate-9'),   # 3: same name and SKU as line 2 -> exists (repeat)
+            self.row('Plate', 'PLATE-10'),  # 4: same name, another SKU -> skipped
+            self.row('Cup', 'PLATE-9'),     # 5: same SKU, another name -> skipped
+            self.row('Bowl', ''),           # 6: new
+            self.row('Bowl', ''),           # 7: repeat by name
+        ])
+        by_line = {k[1]: i for k, i in items.items()}
+        self.assertEqual({n: i['status'] for n, i in by_line.items()},
+                         {2: 'new', 3: 'duplicate', 4: 'skipped', 5: 'skipped', 6: 'new', 7: 'duplicate'})
+        self.assertEqual([by_line[n]['why'] for n in (3, 4, 5, 7)],
+                         ['Repeated in this file', 'Same name, different SKU in this file',
+                          'Same SKU, different name in this file', 'Repeated in this file'])
+        self.assertIn('Line 2 of this file has the same name with a different SKU', by_line[4]['reason'])
+        self.assertIn('used by line 2 of this file for a different product ("Plate")', by_line[5]['reason'])
+
+    def test_a_seller_is_only_compared_with_their_own_products(self):
         other = User.objects.create_user(email='o@example.com', username='o', password='pass12345!', user_type='seller')
-        self.assertEqual(self.preview(other, [self.row('New Mug', 'MUG-1')])['New Mug']['status'], 'new')
-        self.assertEqual(self.preview(self.seller, [self.row('New Mug', 'MUG-1')])['New Mug']['status'], 'duplicate')
+        self.assertEqual(self.preview(other, [self.row('New Mug', 'MUG-1')])[('New Mug', 2)]['status'], 'new')
+        self.assertEqual(self.preview(self.seller, [self.row('New Mug', 'MUG-1')])[('New Mug', 2)]['status'], 'skipped')
 
     def test_collabo_template_sku_in_specifications(self):
-        row = {'Product Name': 'New Mug', 'Category': 'Home & Kitchen', 'Price': '100', 'Main Image': 'https://example.com/a.jpg',
-               'Description': 'd', 'Specifications': 'SKU: MUG-1 | Colour: Red'}
-        self.assertEqual(self.preview(self.admin, [row])['New Mug']['status'], 'duplicate')
+        def row(name, specs):
+            return {'Product Name': name, 'Category': 'Home & Kitchen', 'Price': '100', 'Main Image': 'https://example.com/a.jpg',
+                    'Description': 'd', 'Specifications': specs}
+        items = self.preview(self.seller, [row('Old Mug', 'SKU: MUG-1 | Colour: Red'), row('Old Mug', 'SKU: MUG-7'),
+                                           row('Teapot', 'SKU: mug-1')])
+        self.assertEqual([i['status'] for i in items.values()], ['duplicate', 'skipped', 'skipped'])
 
 
 class PreviewItemsTests(SimpleTestCase):
@@ -292,11 +323,9 @@ class WhyLabelTests(SimpleTestCase):
     def test_short_labels(self):
         from .views import _why
         cases = [
-            ({'status': 'duplicate', 'reason': 'SKU "A1" is already used by product #5 "Mug"', 'existing_id': 5}, 'Same SKU as a product in the store'),
-            ({'status': 'duplicate', 'reason': 'SKU "A1" is repeated: line 4 of this file has it'}, 'Same SKU repeated in this file'),
+            ({'status': 'skipped', 'reason': 'Same name as product #5 "Mug", but a different SKU', 'why': 'Same name, different SKU'}, 'Same name, different SKU'),
             ({'status': 'skipped', 'reason': "Only photo rows: no Title, price or SKU (this product's main row is missing from the file)"}, 'Only photo rows (main row missing)'),
-            ({'status': 'duplicate', 'reason': 'A product with this name already exists', 'existing_id': 3}, 'Same name as a product in the store'),
-            ({'status': 'duplicate', 'reason': 'Repeated earlier in this file (only the first is added)'}, 'Same name repeated in this file'),
+            ({'status': 'duplicate', 'reason': 'Already in the store', 'why': 'Same name and SKU as a product in the store'}, 'Same name and SKU as a product in the store'),
             ({'status': 'new', 'reason': ''}, 'Will be added'),
         ]
         for item, label in cases:
