@@ -3,7 +3,7 @@ import { Mail, Phone, MapPin, ArrowRight, CheckCircle2, Loader2 } from 'lucide-r
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../../services/api';
-import { AddressLines, COMPANY_ADDRESS_SHORT, COMPANY_MAPS_URL } from '../../utils/company';
+import { AddressLines, COMPANY_ADDRESS_SHORT, COMPANY_MAPS_URL, COMPANY_NAME } from '../../utils/company';
 
 const SUPPORT_PHONE = '+918448119359';
 const SUPPORT_PHONE_DISPLAY = '+91 84481 19359';
@@ -164,7 +164,7 @@ const Footer = () => {
         <div className="border-t border-slate-100 bg-slate-50">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-[10px] text-slate-400 font-medium">
-              &copy; {currentYear} Collabo Marketplace Inc. All rights reserved.
+              &copy; {currentYear} {COMPANY_NAME}. All rights reserved.
             </p>
             <p className="text-[10px] text-slate-400 font-medium text-right sm:text-left">
               collaboproh@gmail.com &middot; +91 84481 19359<br/>

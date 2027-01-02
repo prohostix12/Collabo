@@ -1467,7 +1467,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       { name: 'Rohan Mehta', title: 'Verified Buyer', rating: 5, text: 'The StealthPro keyboard is a game changer. Tactile feedback is perfect and the RGB lighting looks stunning on my desk setup.' },
     ],
     footer_tagline: 'Designed for visual excellence and premium utility. Inspired by modern SaaS platforms.',
-    copyright_text: '© 2026 Collabo Marketplace Inc. All rights reserved.',
+    copyright_text: '© 2026 COLLABO E COM LLP. All rights reserved.',
     hero_card_carousel_enabled: false,
     hero_card_slides: [],
     hero_sidecars: [],

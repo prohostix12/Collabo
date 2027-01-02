@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { COMPANY_ADDRESS_ONE_LINE } from '../../utils/company';
+import { COMPANY_ADDRESS_ONE_LINE, COMPANY_NAME } from '../../utils/company';
 
 const S = ({ title, children }) => (
   <div className="mb-8">
@@ -23,7 +23,7 @@ const PrivacyPolicy = () => {
         <p className="text-[11px] text-gray-400 mb-8">Effective Date: June 18, 2026 | Last Updated: June 18, 2026</p>
 
         <S title="1. Introduction">
-          <p>Collabo Marketplace Inc. ("Collabo", "we", "us", or "our") operates the website and mobile application at collabo.com (the "Platform"). This Privacy Policy explains how we collect, use, disclose, and safeguard your personal information when you visit or use our Platform.</p>
+          <p>{COMPANY_NAME} ("Collabo", "we", "us", or "our") operates the website and mobile application at collabo.com (the "Platform"). This Privacy Policy explains how we collect, use, disclose, and safeguard your personal information when you visit or use our Platform.</p>
           <p>By accessing or using Collabo, you agree to the terms of this Privacy Policy. If you do not agree, please discontinue use of the Platform immediately.</p>
         </S>
 

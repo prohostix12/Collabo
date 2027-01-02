@@ -358,3 +358,14 @@ class ChooseCategoryInPreviewTests(TestCase):
         self.assertEqual(Product.objects.get(name='Mystery Thing').category, 'Toys')
         self.assertFalse(Product.objects.filter(name='Other Thing').exists())
 
+
+class CopyrightCompanyNameTests(TestCase):
+    def test_saved_copyright_gets_the_llp_name(self):
+        import importlib
+        from django.apps import apps as django_apps
+        from .models import StoreSettings
+        StoreSettings.objects.all().delete()
+        s = StoreSettings.objects.create(pk=1, copyright_text='© 2026 Collabo Marketplace Inc. All rights reserved.')
+        importlib.import_module('ecommerce.migrations.0075_copyright_company_name').use_llp_name(django_apps, None)
+        s.refresh_from_db()
+        self.assertEqual(s.copyright_text, '© 2026 COLLABO E COM LLP. All rights reserved.')

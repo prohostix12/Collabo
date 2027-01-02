@@ -913,7 +913,7 @@ class StoreSettings(models.Model):
     footer_tagline = models.TextField(
         default='Designed for visual excellence and premium utility. Inspired by modern SaaS platforms.'
     )
-    copyright_text = models.CharField(max_length=200, default='© 2026 Collabo Marketplace Inc. All rights reserved.')
+    copyright_text = models.CharField(max_length=200, default='© 2026 COLLABO E COM LLP. All rights reserved.')
 
     # Hero Bento Card (right-side dark card — "Top Rated")
     hero_card_carousel_enabled = models.BooleanField(
