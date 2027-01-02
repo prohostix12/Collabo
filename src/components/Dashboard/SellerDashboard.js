@@ -22,7 +22,7 @@ import VariantManagerModal from './VariantManagerModal';
 import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, downloadProductsExport } from './ProductPanels';
 import { EMPTY_CODES, InventoryCodeFields, codesOf } from './InventoryImport';
 import { CategoryOptions } from '../Ecommerce/categoryTree';
-import { importInBatches } from '../../services/bulkImport';
+import { appendUploadFile, importInBatches, uploadProgress } from '../../services/bulkImport';
 import ColorSwatchPicker from './ColorSwatchPicker';
 
 const emptyForm = {
@@ -188,6 +188,7 @@ const SellerDashboard = () => {
   const [bulkFilter, setBulkFilter] = useState('all');
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState(null);
+  const [bulkUploadPct, setBulkUploadPct] = useState(null); // upload progress of the file being checked
 
   // Categories picked in the preview for products whose category wasn't found.
   const bulkChoices = useCategoryChoices({ preview: bulkPreview, setPreview: setBulkPreview });
@@ -232,9 +233,12 @@ const SellerDashboard = () => {
     setBulkBusy(true);
     try {
       const body = new FormData();
-      body.append('file', bulkFile);
+      setBulkUploadPct(0);
+      await appendUploadFile(body, bulkFile);
       if (dryRun) body.append('dry_run', 'true');
-      const res = await api.post('/ecommerce/products/import-csv/', body, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
+      const res = await api.post('/ecommerce/products/import-csv/', body, {
+        headers: { 'Content-Type': 'multipart/form-data' }, timeout: 180000, onUploadProgress: uploadProgress(setBulkUploadPct),
+      });
       if (dryRun) {
         setBulkFilter('all');
         setBulkPreview(res.data);
@@ -248,7 +252,7 @@ const SellerDashboard = () => {
       if (d?.items) setBulkPreview(d);
       toast.error(d?.error || 'Could not read that file. Please check it and try again.');
     } finally {
-      setBulkBusy(false);
+      setBulkBusy(false); setBulkUploadPct(null);
     }
   };
 
@@ -3618,6 +3622,7 @@ const SellerDashboard = () => {
           busy={bulkBusy}
           progress={bulkProgress}
           onPreview={() => { bulkChoices.reset(); sendBulk(true); }}
+          uploadPct={bulkUploadPct}
           categoryOptions={<CategoryOptions categories={categories} />}
           categoryChoices={bulkChoices}
           onImport={() => sendBulk(false)}

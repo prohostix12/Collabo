@@ -252,7 +252,7 @@ class InventoryImportTests(TestCase):
         res = self.preview(self.admin, [line('Never Uploaded', 'ghost_sku', '10', hs='1234'), line('Foil Rose', 'rose_1pc', '239')])
         res = self.client.get(reverse('inventory-preview-not-found'), {'check_id': res.data['check_id']})
         self.assertEqual(res.status_code, 200)
-        self.assertIn('not-in-catalog-inventory.xlsx', res['Content-Disposition'])
+        self.assertRegex(res['Content-Disposition'], r'filename="not-in-catalog-inventory-\d{4}-\d{2}-\d{2}-\d{4}\.xlsx"')
         wb = openpyxl.load_workbook(io.BytesIO(res.content))
         self.assertEqual(wb.sheetnames, ['Products', 'Summary'])
         ws = wb['Products']

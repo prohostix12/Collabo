@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ChevronLeft, ChevronRight, Download, FileSpreadsheet, History, Search, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../services/api';
+import { appendUploadFile, uploadProgress } from '../../services/bulkImport';
 
 // Inventory file upload (stock, SKU, HS code, country of origin, location, bin for
 // products that already exist) and the record of every upload, line by line.
@@ -206,6 +207,7 @@ const FieldCounts = ({ counts }) => {
 export const InventoryUploadModal = ({ onClose, onDone, onShowHistory }) => {
   const [file, setFile] = useState(null);
   const [checking, setChecking] = useState(false);
+  const [uploadPct, setUploadPct] = useState(null);
   const [preview, setPreview] = useState(null);
   const [filter, setFilter] = useState('updated');
   const [progress, setProgress] = useState(null); // { done, total }
@@ -215,17 +217,21 @@ export const InventoryUploadModal = ({ onClose, onDone, onShowHistory }) => {
   const check = async () => {
     if (!file) return;
     const body = new FormData();
-    body.append('file', file);
-    body.append('dry_run', 'true');
     setChecking(true);
+    setUploadPct(0);
     try {
-      const res = await api.post('/ecommerce/inventory/import/', body, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 });
+      await appendUploadFile(body, file);  // big CSVs are gzipped first, so the upload is much quicker
+      body.append('dry_run', 'true');
+      const res = await api.post('/ecommerce/inventory/import/', body, {
+        headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000, onUploadProgress: uploadProgress(setUploadPct),
+      });
       setPreview(res.data);
       setFilter(res.data.updated ? 'updated' : 'all');
     } catch (err) {
       toast.error(err.response?.data?.error || 'Could not read the file');
     } finally {
       setChecking(false);
+      setUploadPct(null);
     }
   };
 
@@ -294,7 +300,7 @@ export const InventoryUploadModal = ({ onClose, onDone, onShowHistory }) => {
               disabled={!file || checking}
               className="px-4 py-2 rounded-xl bg-[#1B6B6B] text-white text-xs font-bold disabled:opacity-50"
             >
-              {checking ? 'Checking every line…' : 'Check file'}
+              {checking ? (uploadPct !== null && uploadPct < 100 ? `Uploading ${uploadPct}%…` : 'Checking every line…') : 'Check file'}
             </button>
           </div>
         </div>

@@ -38,7 +38,7 @@ from rest_framework.response import Response
 
 from accounts.rbac import user_has_any_permission
 from .models import InventoryImport, InventoryImportChange, InventoryMovement, Product, ProductVariant
-from .views import IMPORT_DIR, MAX_IMPORT_BYTES, MAX_IMPORT_MB, _read_upload_rows, _report_xlsx
+from .views import IMPORT_DIR, MAX_IMPORT_BYTES, MAX_IMPORT_MB, _read_upload_rows, _report_file_name, _report_now, _report_xlsx, _unpack_upload
 
 MAX_ROWS = 20000
 DEFAULT_BATCH = 500
@@ -436,7 +436,10 @@ def import_inventory(request):
 
     upload_id = str(request.data.get('upload_id', '')).strip()
     if not upload_id:
-        f = request.FILES.get('file')
+        try:
+            f = _unpack_upload(request.FILES.get('file'))
+        except ValueError as e:
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         if not f:
             return Response({'error': 'Choose the inventory file to upload.'}, status=status.HTTP_400_BAD_REQUEST)
         if not f.name.lower().endswith(('.csv', '.xlsx')):
@@ -614,13 +617,11 @@ def _not_found_file(request, columns, lines, file_name, note, summary):
     rows = [[line, _why_not_found(reason), data.get(title_col, ''), data.get(sku_col, ''), reason, *[data.get(c, '') for c in rest]]
             for line, reason, data in lines]
     why = Counter(_why_not_found(reason) for _, reason, _ in lines)
-    now = timezone.localtime()
-    checked = f'{now:%Y-%m-%d %H:%M} {now.tzname() or ""}'.strip()
+    now, checked = _report_now()
     content = _report_xlsx(header, rows, summary, why, file_name, checked, title='Inventory upload: products not in the catalog',
                            fixed=5, freeze='D2', numeric={'Line': int})
-    base = re.sub(r'[^A-Za-z0-9._-]+', '-', os.path.splitext(file_name or 'inventory')[0]).strip('-') or 'inventory'
     resp = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    resp['Content-Disposition'] = f'attachment; filename="not-in-catalog-{base}.xlsx"'
+    resp['Content-Disposition'] = f'attachment; filename="{_report_file_name("not-in-catalog", file_name or "inventory", "", now)}.xlsx"'
     return resp
 
 
@@ -678,6 +679,6 @@ def download_import_not_found(request, pk):
         missing.append((c.row_number, c.message, data))
     who = imp.uploaded_by.username if imp.uploaded_by else 'unknown'
     note = f'{len(missing):,} lines of upload #{imp.id} ({imp.file_name}, by {who} on {timezone.localtime(imp.created_at):%Y-%m-%d %H:%M}) matched no product'
-    summary = [('Upload', f'#{imp.id} by {who}, {timezone.localtime(imp.created_at):%Y-%m-%d %H:%M}'),
+    summary = [('Upload', f'#{imp.id} by {who}, {_report_now(imp.created_at)[1]}'),
                ('Lines in the upload', imp.total_rows), ('Not in the catalog', len(missing))]
     return _not_found_file(request, imp.file_columns or [], missing, imp.file_name, note, summary)

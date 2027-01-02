@@ -130,7 +130,7 @@ export default function BulkUploadDialog({
   categoryField = null,
   preview, filter, onFilter, busy, progress,
   onPreview, onImport, onClose, reportCategory = '', note = '',
-  categoryOptions = null, categoryChoices = null,
+  categoryOptions = null, categoryChoices = null, uploadPct = null,
 }) {
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -296,7 +296,14 @@ export default function BulkUploadDialog({
         {/* Footer: always visible */}
         <div className="flex shrink-0 items-center gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="min-w-0 flex-1">
-            {rechecking && !progress ? (
+            {busy && !progress && uploadPct !== null ? (
+              <div className="space-y-1.5">
+                <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                  <div className={`h-full rounded-full bg-orange-600 transition-all ${uploadPct >= 100 ? 'animate-pulse' : ''}`} style={{ width: `${uploadPct}%` }} />
+                </div>
+                <p className="text-xs text-slate-500">{uploadPct < 100 ? `Uploading the file… ${uploadPct}%` : 'Checking products…'}</p>
+              </div>
+            ) : rechecking && !progress ? (
               <p className="text-xs text-slate-500">Updating the preview with your categories…</p>
             ) : progress ? (
               <div className="space-y-1.5">
@@ -318,7 +325,7 @@ export default function BulkUploadDialog({
             <button type="button" disabled className={primaryBtn}>{rechecking ? 'Updating…' : 'Nothing to import yet'}</button>
           ) : (
             <button type="button" onClick={onPreview} disabled={busy || !file} className={primaryBtn}>
-              {busy ? 'Checking file…' : 'Preview'}
+              {busy ? (uploadPct !== null && uploadPct < 100 ? `Uploading ${uploadPct}%…` : 'Checking products…') : 'Preview'}
             </button>
           )}
         </div>

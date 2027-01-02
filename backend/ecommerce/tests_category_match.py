@@ -172,7 +172,7 @@ class BulkUploadReportTests(TestCase):
         check_id = self.preview(rows).data['check_id']
         res = self.client.get(reverse('import-report'), {'check_id': check_id, 'kind': 'all'})
         self.assertEqual(res.status_code, 200)
-        self.assertIn('bulk-upload-report.xlsx', res['Content-Disposition'])
+        self.assertRegex(res['Content-Disposition'], r'filename="bulk-upload-report-p-all-\d{4}-\d{2}-\d{2}-\d{4}\.xlsx"')
         wb = openpyxl.load_workbook(io.BytesIO(res.content))
         self.assertEqual(wb.sheetnames, ['Products', 'Summary'])
         ws = wb['Products']
@@ -369,3 +369,49 @@ class CopyrightCompanyNameTests(TestCase):
         importlib.import_module('ecommerce.migrations.0075_copyright_company_name').use_llp_name(django_apps, None)
         s.refresh_from_db()
         self.assertEqual(s.copyright_text, '© 2026 COLLABO E COM LLP. All rights reserved.')
+
+
+class CompressedUploadTests(TestCase):
+    """The website gzips CSV files before sending them; the server unpacks them."""
+
+    def setUp(self):
+        Category.objects.all().delete()
+        Category.objects.create(name='Home & Kitchen')
+        self.admin = User.objects.create_user(email='admin@example.com', username='admin', password='pass12345!', user_type='admin')
+        UserRole.objects.create(user=self.admin, role=Role.objects.get(slug='product-manager'))
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=['Handle', 'Title', 'Type', 'Variant Price', 'Image Src'])
+        w.writeheader()
+        for i in range(3):
+            w.writerow({'Handle': f'mug-{i}', 'Title': f'Mug {i}', 'Type': 'Home & Kitchen', 'Variant Price': '100', 'Image Src': 'https://example.com/a.jpg'})
+        self.csv = buf.getvalue().encode()
+
+    def post(self, name, data):
+        f = SimpleUploadedFile(name, data, content_type='application/gzip')
+        return self.client.post(reverse('import-shopify-csv'), {'file': f, 'dry_run': 'true'}, format='multipart')
+
+    def test_gzipped_csv_gives_the_same_preview(self):
+        import gzip
+        plain = self.post('p.csv', self.csv).data
+        packed = self.post('p.csv.gz', gzip.compress(self.csv)).data
+        self.assertEqual((packed['new_count'], packed['skipped_count']), (plain['new_count'], plain['skipped_count']))
+        self.assertEqual(packed['new_count'], 3)
+        rep = self.client.get(reverse('import-report'), {'check_id': packed['check_id'], 'kind': 'all'})
+        import openpyxl
+        summary = {r[0]: r[1] for r in openpyxl.load_workbook(io.BytesIO(rep.content))['Summary'].iter_rows(values_only=True) if r and r[0]}
+        self.assertEqual(summary['File'], 'p.csv')  # the original name, without .gz
+
+    def test_too_big_once_unpacked_or_broken_is_refused(self):
+        import gzip
+        from . import views
+        old = views.MAX_IMPORT_BYTES
+        views.MAX_IMPORT_BYTES = 50
+        try:
+            res = self.post('p.csv.gz', gzip.compress(self.csv))
+        finally:
+            views.MAX_IMPORT_BYTES = old
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('too large', res.data['error'])
+        self.assertEqual(self.post('p.csv.gz', b'not gzip at all').status_code, 400)

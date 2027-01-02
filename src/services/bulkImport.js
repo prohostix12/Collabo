@@ -1,5 +1,28 @@
 import api from './api';
 
+// Big CSV files are gzipped in the browser before they're sent: product and inventory
+// files shrink about 5x, and the upload is the slow part of a preview on most connections.
+// The server unpacks files whose name ends in ".gz". Excel files are already compressed.
+export const compressForUpload = async (file) => {
+  const plain = { blob: file, name: file?.name };
+  if (!file || !/\.csv$/i.test(file.name) || file.size < 256 * 1024 || typeof CompressionStream === 'undefined') return plain;
+  try {
+    const blob = await new Response(file.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    return blob.size < file.size ? { blob, name: `${file.name}.gz` } : plain;
+  } catch {
+    return plain;
+  }
+};
+
+// Adds the (compressed) file to a FormData as "file".
+export const appendUploadFile = async (form, file) => {
+  const { blob, name } = await compressForUpload(file);
+  form.append('file', blob, name);
+};
+
+// For axios' onUploadProgress: calls setPct with 0-100.
+export const uploadProgress = (setPct) => (e) => setPct(Math.min(100, Math.round((e.loaded * 100) / (e.total || e.loaded || 1))));
+
 // Imports a previewed bulk upload in batches, so no single request runs long enough to
 // time out. `preview` is the dry-run response (it carries upload_id and total_groups).
 // onProgress({ done, total, created }) is called after every batch. If a batch fails, the

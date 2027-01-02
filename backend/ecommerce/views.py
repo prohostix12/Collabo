@@ -12,6 +12,7 @@ import logging
 import tempfile
 import time
 import uuid
+import gzip
 from collections import Counter
 
 logger = logging.getLogger(__name__)
@@ -22,7 +23,7 @@ from django.db.models import Sum, Count, Avg, F, Q, DecimalField, ExpressionWrap
 from django.db.models.functions import Coalesce
 from django.http import HttpResponse
 from django.utils import timezone
-from datetime import timedelta, datetime
+from datetime import timedelta, datetime, timezone as dt_timezone
 from rest_framework import viewsets, permissions, status, filters, views, generics
 from rest_framework.response import Response
 from rest_framework.decorators import action, api_view, permission_classes
@@ -3476,6 +3477,23 @@ IMPORT_DIR = os.path.join(tempfile.gettempdir(), 'collabo_imports')
 IMPORT_BATCH_MAX = 500
 
 
+def _unpack_upload(upload):
+    """The website gzips big CSV files before sending them (name ending ".gz"), so the
+    upload takes a fraction of the time. This gives back the original file, in memory,
+    refusing more than MAX_IMPORT_BYTES once unpacked. Other files are returned as they are."""
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    if not upload or not upload.name.lower().endswith('.gz'):
+        return upload
+    try:
+        with gzip.GzipFile(fileobj=upload) as gz:
+            data = gz.read(MAX_IMPORT_BYTES + 1)
+    except (OSError, EOFError):
+        raise ValueError('Could not read the file. Please choose it again.')
+    if len(data) > MAX_IMPORT_BYTES:
+        raise ValueError(f'File is too large (max {MAX_IMPORT_MB} MB). Split it into smaller files.')
+    return SimpleUploadedFile(upload.name[:-3], data)
+
+
 def _import_path(user, upload_id):
     if not re.fullmatch(r'[0-9a-f]{32}', upload_id or ''):
         return None
@@ -4204,7 +4222,10 @@ def import_shopify_csv(request):
     if user.user_type != 'seller' and not is_admin:
         return Response({'error': 'Only sellers or authorized catalog admins can import products'}, status=status.HTTP_403_FORBIDDEN)
 
-    csv_file = request.FILES.get('file')
+    try:
+        csv_file = _unpack_upload(request.FILES.get('file'))
+    except ValueError as e:
+        return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
     dry_run = str(request.data.get('dry_run', '')).lower() in ('1', 'true', 'yes')
     # Recheck: preview the already checked file again (with the categories chosen so far) without sending it again.
     recheck_id = str(request.data.get('check_id', '')).strip() if dry_run else ''
@@ -4422,9 +4443,8 @@ def import_report(request):
     why = Counter(_why(i) for i in items if i['status'] != 'new')
     summary = [('Products in the file', len(plan['items'])), ('Will be added', counts.get('new', 0)),
                ('Already exist', counts.get('duplicate', 0)), ('Skipped', counts.get('skipped', 0))]
-    now = timezone.localtime()
-    checked = f'{now:%Y-%m-%d %H:%M} {now.tzname() or ""}'.strip()
-    name = 'bulk-upload-report' + ('' if kind == 'all' else '-skipped-and-existing')
+    now, checked = _report_now()
+    name = _report_file_name('bulk-upload-report', saved.get('file_name'), 'all' if kind == 'all' else 'skipped-and-existing', now)
 
     if request.query_params.get('output') == 'csv':  # ('format' is taken by the REST framework)
         out = io.StringIO()
@@ -4462,6 +4482,26 @@ _REPORT_WIDTHS = {
 # File columns whose values are numbers (written as numbers, so Excel doesn't flag "number stored as text").
 _NUMERIC_WORDS = ('available', 'on hand', 'stock', 'quantity', 'incoming', 'committed', 'unavailable', 'price', 'grams', 'position')
 _RESULT_STYLE = {'Skipped': ('FDE2E2', '991B1B'), 'Already exists': ('FEF3C7', '92400E'), 'Will be added': ('DCFCE7', '166534')}
+
+
+# Report times and file names are in India time (the server runs on UTC). IST is UTC+5:30 all
+# year, so a fixed offset is exact and needs no time-zone database.
+IST = dt_timezone(timedelta(hours=5, minutes=30), 'IST')
+
+
+def _report_now(when=None):
+    """(datetime in India time, "2027-01-02 15:35 IST")."""
+    t = (when or timezone.now()).astimezone(IST)
+    return t, f'{t:%Y-%m-%d %H:%M} IST'
+
+
+def _report_file_name(prefix, source_name, suffix, when):
+    """A download name that's never the same twice and says what it is, e.g.
+    "bulk-upload-report-Part2_of_2-skipped-and-existing-2027-01-02-1535": so a new download
+    can't be mistaken for an older file (browsers otherwise add "(3)" to a repeated name)."""
+    base = re.sub(r'[^A-Za-z0-9._-]+', '-', os.path.splitext(source_name or '')[0]).strip('-._')[:60]
+    parts = [prefix, base, suffix, f'{when:%Y-%m-%d-%H%M}']
+    return '-'.join(p for p in parts if p)
 
 
 def _report_xlsx(header, rows, summary, why, file_name, checked, title='Bulk upload report', fixed=12, freeze='E2',

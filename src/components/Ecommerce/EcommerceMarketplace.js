@@ -45,7 +45,7 @@ import ProductImageZoom from './ProductImageZoom';
 import { resolveHeroSlides } from './heroSlides';
 import { SPOTLIGHT_CARDS, KIDS_CARDS, KOREAN_CATEGORY, jewelleryCategoryOf, kidsCategoryOf, isJewelleryPiece, isToy, orderKorean, spotlightWindow } from './spotlight';
 import { useCategoryShowcase } from './useCategoryShowcase';
-import { importInBatches } from '../../services/bulkImport';
+import { appendUploadFile, importInBatches, uploadProgress } from '../../services/bulkImport';
 import { buildCategoryTree, mainCategoryOf, inCategory, CategoryOptions, useCategoryFlyout, CategoryFlyout } from './categoryTree';
 
 const CATEGORIES = [
@@ -1556,6 +1556,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [bulkPreview, setBulkPreview] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkFilter, setBulkFilter] = useState('all');
+  const [bulkUploadPct, setBulkUploadPct] = useState(null); // upload progress of the file being checked
   // Categories picked in the preview for products whose category wasn't found.
   const bulkChoices = useCategoryChoices({ preview: bulkPreview, setPreview: setBulkPreview, defaultCategory: bulkCategory });
 
@@ -1586,10 +1587,13 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     setBulkBusy(true);
     try {
       const form = new FormData();
-      form.append('file', bulkFile);
+      setBulkUploadPct(0);
+      await appendUploadFile(form, bulkFile);
       if (bulkCategory) form.append('default_category', bulkCategory);
       if (dryRun) form.append('dry_run', 'true');
-      const res = await api.post('/ecommerce/products/import-csv/', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
+      const res = await api.post('/ecommerce/products/import-csv/', form, {
+        headers: { 'Content-Type': 'multipart/form-data' }, timeout: 180000, onUploadProgress: uploadProgress(setBulkUploadPct),
+      });
       if (dryRun) {
         setBulkFilter('all');
         setBulkPreview(res.data);
@@ -1605,7 +1609,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       if (!dryRun && d?.items) setBulkPreview(d);
       showToast(d?.error || 'Could not read that file. Please check it and try again.', 'error');
     } finally {
-      setBulkBusy(false);
+      setBulkBusy(false); setBulkUploadPct(null);
     }
   };
 
@@ -11424,6 +11428,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
           busy={bulkBusy}
           progress={bulkProgress}
           onPreview={() => { bulkChoices.reset(); sendBulkCsv(true); }}
+          uploadPct={bulkUploadPct}
           categoryOptions={<CategoryOptions categories={categoriesList} />}
           categoryChoices={bulkChoices}
           onImport={() => sendBulkCsv(false)}
