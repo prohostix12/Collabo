@@ -3941,7 +3941,8 @@ def _preview_items(items, per_kind=PREVIEW_PER_KIND):
     The CSV report has all of them."""
     # Products whose category needs choosing (or was chosen) are picked first, so their
     # dropdowns are never cut off; the list stays in file order.
-    needs_choice = lambda i: bool(i.get('category_missing') or i.get('category_how') == 'chosen')
+    needs_choice = lambda i: bool(i.get('category_missing') or i.get('category_how') == 'chosen'
+                                  or i.get('can_upload_anyway') or i.get('upload_anyway'))
     picked, seen = set(), Counter()
     for k in sorted(range(len(items)), key=lambda k: not needs_choice(items[k])):
         kind = 'new' if items[k]['status'] in ('new', 'created') else items[k]['status']
@@ -3969,12 +3970,26 @@ def _category_overrides(raw):
             if str(k).strip() and isinstance(v, str) and v.strip()}
 
 
+def _upload_anyway(raw):
+    """Products (by handle, as in _category_overrides) the uploader ticked "Upload anyway" for
+    in the preview: skipped only because their name or SKU matches another product.
+    Accepts a list or its JSON text; anything else gives an empty set."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw) if raw.strip() else []
+        except ValueError:
+            return set()
+    if not isinstance(raw, (list, tuple)):
+        return set()
+    return {str(h)[:255] for h in list(raw)[:MAX_CATEGORY_OVERRIDES] if str(h).strip()}
+
+
 class ImportProblem(ValueError):
     """A file the bulk upload can't use; the message is shown to the uploader."""
 
 
 def _analyse_import(user, header, file_rows, default_stock=None, default_category='', offset=None, limit=None,
-                    overrides=None):
+                    overrides=None, upload_anyway=None):
     """Check every product of an upload file (or the slice offset:offset+limit) without
     saving anything. Each item says what will happen to that product and why; to_create
     holds the fields of the products to add. Raises ImportProblem for an unusable file."""
@@ -3987,6 +4002,7 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
             raise ImportProblem(f'Category "{raw_category}" does not exist')
     # Categories the uploader chose for single products; only existing categories count.
     chosen = {key: matcher.by_lower[name.lower()] for key, name in (overrides or {}).items() if name.lower() in matcher.by_lower}
+    anyway = set(upload_anyway or ())
 
     header_names = {h.lower() for h in header}
     lines = {}  # group -> its first line in the file (the header is line 1)
@@ -4044,7 +4060,15 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
         """Decides the products you already have. The name AND the SKU match one product in the
         store (or an earlier line of this file): it already exists. Only the name, or only the
         SKU, matches: skipped, saying which. When one side has no SKU the name decides.
-        Returns True when the item is decided (not added)."""
+        Returns True when the item is decided (not added). A skip the uploader overrode with
+        "Upload anyway" lets the product through, noting what it matched."""
+        def conflict(why, reason, **found):
+            if item['handle'] in anyway:
+                item.update(upload_anyway=True, anyway_why=why, anyway_reason=reason)
+                return False
+            item.update(status='skipped', sku=sku, why=why, reason=reason, can_upload_anyway=True, **found)
+            return True
+
         sku = (sku or '').strip()
         name_key, sku_key = title.lower(), sku.lower()
         by_name = existing_by_title.get(name_key)
@@ -4060,30 +4084,28 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
                             reason=(f'A product with this name is already in the store ({ref}); the file has no SKU to compare'
                                     if not sku_key else f'A product with this name is already in the store ({ref}), which has no SKU to compare'))
             else:
-                item.update(status='skipped', sku=sku, why='Same name, different SKU', **info,
-                            reason=f'Same name as {ref}, but a different SKU (store: "{store_sku}", file: "{sku}")')
+                return conflict('Same name, different SKU',
+                                f'Same name as {ref}, but a different SKU (store: "{store_sku}", file: "{sku}")', **info)
             return True
         if by_sku:
             found = dict(by_sku)
             where = found.pop('_where', '')
-            item.update(status='skipped', sku=sku, why='Same SKU, different name', **found,
-                        reason=f'SKU "{sku}" is already used by product #{found["existing_id"]} "{found["existing_name"]}"{where}, '
-                               f'which has a different name')
-            return True
+            return conflict('Same SKU, different name',
+                            f'SKU "{sku}" is already used by product #{found["existing_id"]} "{found["existing_name"]}"{where}, '
+                            f'which has a different name', **found)
         if name_key in seen_titles:
             line, seen_sku = seen_titles[name_key]
             if not sku_key or not seen_sku or seen_sku.lower() == sku_key:
                 item.update(status='duplicate', sku=sku, why='Repeated in this file',
                             reason=f'Line {line} of this file has the same product (only the first is added)')
             else:
-                item.update(status='skipped', sku=sku, why='Same name, different SKU in this file',
-                            reason=f'Line {line} of this file has the same name with a different SKU (line {line}: "{seen_sku}", this line: "{sku}")')
+                return conflict('Same name, different SKU in this file',
+                                f'Line {line} of this file has the same name with a different SKU (line {line}: "{seen_sku}", this line: "{sku}")')
             return True
         if sku_key and sku_key in seen_skus:
             line, seen_name = seen_skus[sku_key]
-            item.update(status='skipped', sku=sku, why='Same SKU, different name in this file',
-                        reason=f'SKU "{sku}" is used by line {line} of this file for a different product ("{seen_name}")')
-            return True
+            return conflict('Same SKU, different name in this file',
+                            f'SKU "{sku}" is used by line {line} of this file for a different product ("{seen_name}")')
         return False
 
     def remember(title, sku, line):
@@ -4262,6 +4284,7 @@ def import_shopify_csv(request):
     # Recheck: preview the already checked file again (with the categories chosen so far) without sending it again.
     recheck_id = str(request.data.get('check_id', '')).strip() if dry_run else ''
     overrides = _category_overrides(request.data.get('category_overrides'))
+    anyway = _upload_anyway(request.data.get('upload_anyway'))
     upload_id = str(request.data.get('upload_id', '')).strip() or recheck_id
     stored = _import_path(user, upload_id) if upload_id else None
     if upload_id and not (stored and os.path.exists(stored)):
@@ -4303,7 +4326,7 @@ def import_shopify_csv(request):
 
     try:
         plan = _analyse_import(user, header, file_rows, default_stock, request.data.get('default_category', ''), offset, limit,
-                               overrides=overrides)
+                               overrides=overrides, upload_anyway=anyway)
     except ImportProblem as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
     file_format, items, to_create = plan['file_format'], plan['items'], plan['to_create']
@@ -4316,6 +4339,8 @@ def import_shopify_csv(request):
         'skipped_count': sum(1 for i in items if i['status'] == 'skipped'),
         'category_missing_count': sum(1 for i in items if i.get('category_missing')),
         'category_chosen_count': sum(1 for i in items if i.get('category_how') == 'chosen'),
+        'can_upload_anyway_count': sum(1 for i in items if i.get('can_upload_anyway')),
+        'upload_anyway_count': sum(1 for i in items if i.get('upload_anyway') and i['status'] != 'skipped'),
         'items': _preview_items(items),
     }
 
@@ -4418,7 +4443,7 @@ def _why(item):
     """One short label saying why a product won't be added (or that it will)."""
     reason, status = item.get('reason') or '', item['status']
     if status in ('new', 'created'):
-        return 'Will be added'
+        return f'Will be added (uploaded anyway: {item["anyway_why"].lower()})' if item.get('upload_anyway') else 'Will be added'
     if item.get('why'):  # set where the name and SKU are compared
         return item['why']
     for start, label in _WHY_SKIPPED:
@@ -4446,7 +4471,8 @@ def import_report(request):
     try:
         plan = _analyse_import(user, saved['header'], saved['rows'], default_stock,
                                request.query_params.get('default_category', ''),
-                               overrides=_category_overrides(request.query_params.get('category_overrides', '')))
+                               overrides=_category_overrides(request.query_params.get('category_overrides', '')),
+                               upload_anyway=_upload_anyway(request.query_params.get('upload_anyway', '')))
     except ImportProblem as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
     kind = request.query_params.get('kind', 'problems')

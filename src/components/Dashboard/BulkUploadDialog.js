@@ -4,33 +4,51 @@ import toast from 'react-hot-toast';
 import api from '../../services/api';
 import { BulkReport, categoryNote, previewNote } from './BulkUploadReport';
 
-// Categories the uploader picks in the preview for products whose category wasn't found.
-// Each pick rechecks the already uploaded file (no new upload) and updates the preview;
-// the import and the report use the same picks. A stale answer never replaces a newer one.
+// Choices the uploader makes in the preview: a category for products whose category wasn't
+// found, and "Upload anyway" for products skipped only because their name or SKU matches
+// another product. Each change rechecks the already uploaded file (no new upload; quick
+// clicks are sent as one) and updates the preview; the import and the report use the same
+// choices. A stale answer never replaces a newer one.
 export const useCategoryChoices = ({ preview, setPreview, defaultCategory }) => {
   const [overrides, setOverrides] = useState({});
+  const [anyway, setAnyway] = useState([]);
   const [rechecking, setRechecking] = useState(false);
   const seq = useRef(0);
-  const choose = async (handle, category) => {
-    const next = { ...overrides };
-    if (category) next[handle] = category; else delete next[handle];
-    setOverrides(next);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const recheck = (nextOverrides, nextAnyway) => {
     if (!preview?.check_id) return;
     const mine = ++seq.current;
     setRechecking(true);
-    try {
-      const body = { dry_run: 'true', check_id: preview.check_id, category_overrides: next };
-      if (defaultCategory) body.default_category = defaultCategory;
-      const res = await api.post('/ecommerce/products/import-csv/', body, { timeout: 180000 });
-      if (mine === seq.current) setPreview(res.data);
-    } catch (err) {
-      if (mine === seq.current) toast.error(err.response?.data?.error || 'Could not update the preview. Please try again.');
-    } finally {
-      if (mine === seq.current) setRechecking(false);
-    }
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      try {
+        const body = { dry_run: 'true', check_id: preview.check_id, category_overrides: nextOverrides, upload_anyway: nextAnyway };
+        if (defaultCategory) body.default_category = defaultCategory;
+        const res = await api.post('/ecommerce/products/import-csv/', body, { timeout: 180000 });
+        if (mine === seq.current) setPreview(res.data);
+      } catch (err) {
+        if (mine === seq.current) toast.error(err.response?.data?.error || 'Could not update the preview. Please try again.');
+      } finally {
+        if (mine === seq.current) setRechecking(false);
+      }
+    }, 400);
   };
-  const reset = () => { seq.current += 1; setOverrides({}); setRechecking(false); };
-  return { overrides, rechecking, choose, reset };
+  const choose = (handle, category) => {
+    const next = { ...overrides };
+    if (category) next[handle] = category; else delete next[handle];
+    setOverrides(next);
+    recheck(next, anyway);
+  };
+  const uploadAnyway = (handles, on) => {
+    const set = new Set(anyway);
+    handles.forEach((h) => (on ? set.add(h) : set.delete(h)));
+    const next = [...set];
+    setAnyway(next);
+    recheck(overrides, next);
+  };
+  const reset = () => { seq.current += 1; clearTimeout(timer.current); setOverrides({}); setAnyway([]); setRechecking(false); };
+  return { overrides, anyway, rechecking, choose, uploadAnyway, reset };
 };
 
 // The bulk upload window, shared by the admin catalog and the seller dashboard. The parent
@@ -80,12 +98,13 @@ const Field = ({ id, label, help, children }) => (
   </div>
 );
 
-const ItemRow = ({ it, done, categoryOptions, chosen, onChoose, disabled }) => {
+const ItemRow = ({ it, done, categoryOptions, chosen, onChoose, anyway, onAnyway, disabled }) => {
   const kind = kindOf(it);
   const canChoose = !done && categoryOptions && onChoose && (it.category_missing || it.category_how === 'chosen');
+  const canAnyway = !done && onAnyway && (it.can_upload_anyway || it.upload_anyway);
   const meta = RESULTS.find((r) => r.key === kind) || RESULTS[2];
   const detail = kind === 'new'
-    ? `${it.category}${categoryNote(it)} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
+    ? `${it.upload_anyway ? `Uploading anyway (${it.anyway_why}) · ` : ''}${it.category}${categoryNote(it)} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
     : kind === 'duplicate' && it.existing_id
       ? `${it.reason} · ₹${it.existing_price} · stock ${it.existing_stock} · left unchanged`
       : it.reason;  // skipped (same name but another SKU, same SKU but another name, …) or repeated in the file
@@ -114,7 +133,18 @@ const ItemRow = ({ it, done, categoryOptions, chosen, onChoose, disabled }) => {
           <option value="">Choose category…</option>
           {categoryOptions}
         </select>
-      ) : (
+      ) : null}
+      {canAnyway ? (
+        <label className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm font-medium shadow-sm ${anyway
+          ? 'border-emerald-400 bg-emerald-50/50 text-emerald-800 dark:border-emerald-500/50 dark:bg-emerald-500/10 dark:text-emerald-200'
+          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200'} ${disabled ? 'pointer-events-none opacity-60' : ''}`}
+          title={anyway ? 'This product will be added. Untick to skip it again.' : 'Add this product even though its name or SKU matches another product'}>
+          <input type="checkbox" checked={!!anyway} disabled={disabled}
+            onChange={(e) => onAnyway([it.handle], e.target.checked)}
+            className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500" />
+          Upload anyway
+        </label>
+      ) : !canChoose && (
         <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${meta.badge}`}>
           {kind === 'new' && done ? 'Added' : meta.tag}
         </span>
@@ -148,6 +178,9 @@ export default function BulkUploadDialog({
   const canImport = preview && preview.dry_run && preview.new_count > 0;
   const missing = preview?.dry_run ? preview.category_missing_count || 0 : 0;
   const chosenCount = categoryChoices ? Object.keys(categoryChoices.overrides).length : 0;
+  const anywaySet = new Set(categoryChoices?.anyway || []);
+  const canAnyway = preview?.dry_run ? preview.can_upload_anyway_count || 0 : 0;
+  const anywayShown = (preview?.items || []).filter((it) => it.can_upload_anyway).map((it) => it.handle);
   const pct = progress ? Math.round((progress.done / Math.max(1, progress.total)) * 100) : 0;
 
   return (
@@ -266,6 +299,30 @@ export default function BulkUploadDialog({
                 </div>
               )}
 
+              {categoryChoices?.uploadAnyway && (canAnyway > 0 || anywaySet.size > 0) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-100">
+                  <p className="w-full">
+                    {canAnyway > 0
+                      ? `${fmt(canAnyway)} product${canAnyway === 1 ? ' was' : 's were'} skipped because the name or the SKU matches another product. Tick “Upload anyway” on the ones you still want to add.`
+                      : 'No products are left skipped for a name or SKU match.'}
+                    {anywaySet.size > 0 && ` ${fmt(anywaySet.size)} ticked, shown under Will be added.`}
+                  </p>
+                  {canAnyway > 0 && filter !== 'skipped' && (
+                    <button type="button" onClick={() => onFilter('skipped')} className="text-sm font-medium text-orange-700 hover:text-orange-800 dark:text-orange-300">Show them</button>
+                  )}
+                  {anywayShown.length > 0 && (
+                    <button type="button" disabled={busy} onClick={() => categoryChoices.uploadAnyway(anywayShown, true)}
+                      className="text-sm font-medium text-orange-700 hover:text-orange-800 disabled:opacity-50 dark:text-orange-300">
+                      {anywayShown.length === 1 ? 'Upload it anyway' : `Upload all ${fmt(anywayShown.length)} anyway`}
+                    </button>
+                  )}
+                  {anywaySet.size > 0 && (
+                    <button type="button" disabled={busy} onClick={() => categoryChoices.uploadAnyway([...anywaySet], false)}
+                      className="text-sm font-medium text-slate-600 hover:text-slate-800 disabled:opacity-50 dark:text-slate-300">Clear ticks</button>
+                  )}
+                </div>
+              )}
+
               <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
                 <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
                   <span>{filter === 'all' ? 'All products' : RESULTS.find((r) => r.key === filter)?.label}</span>
@@ -278,7 +335,8 @@ export default function BulkUploadDialog({
                     {items.map((it, i) => (
                       <ItemRow key={`${it.handle || it.line || ''}-${i}`} it={it} done={done}
                         categoryOptions={categoryOptions} chosen={categoryChoices?.overrides[it.handle]}
-                        onChoose={categoryChoices?.choose} disabled={busy} />
+                        onChoose={categoryChoices?.choose} anyway={anywaySet.has(it.handle)}
+                        onAnyway={categoryChoices?.uploadAnyway} disabled={busy} />
                     ))}
                   </ul>
                 ) : (
@@ -287,7 +345,8 @@ export default function BulkUploadDialog({
               </div>
               {previewNote(preview, filter) && <p className="text-xs text-slate-500 dark:text-slate-400">{previewNote(preview, filter)}</p>}
 
-              <BulkReport preview={preview} defaultCategory={reportCategory} overrides={categoryChoices?.overrides} />
+              <BulkReport preview={preview} defaultCategory={reportCategory} overrides={categoryChoices?.overrides}
+                anyway={categoryChoices?.anyway} />
               {note && canImport && <p className="text-sm text-amber-700 dark:text-amber-300">{note}</p>}
             </section>
           )}
@@ -304,7 +363,7 @@ export default function BulkUploadDialog({
                 <p className="text-xs text-slate-500">{uploadPct < 100 ? `Uploading the file… ${uploadPct}%` : 'Checking products…'}</p>
               </div>
             ) : rechecking && !progress ? (
-              <p className="text-xs text-slate-500">Updating the preview with your categories…</p>
+              <p className="text-xs text-slate-500">Updating the preview with your choices…</p>
             ) : progress ? (
               <div className="space-y-1.5">
                 <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">

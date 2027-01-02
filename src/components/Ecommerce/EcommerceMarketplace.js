@@ -1569,7 +1569,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       setBulkBusy(true);
       setBulkProgress({ done: 0, total: bulkPreview.total_groups || bulkPreview.new_count, created: 0 });
       try {
-        const r = await importInBatches({ preview: bulkPreview, defaultCategory: bulkCategory, categoryOverrides: bulkChoices.overrides, onProgress: setBulkProgress });
+        const r = await importInBatches({ preview: bulkPreview, defaultCategory: bulkCategory, categoryOverrides: bulkChoices.overrides, uploadAnyway: bulkChoices.anyway, onProgress: setBulkProgress });
         const msg = `Imported ${r.created.toLocaleString('en-IN')} product${r.created === 1 ? '' : 's'}${r.errors.length ? ` (${r.errors.length} could not be saved)` : ''}`;
         showToast(msg, r.errors.length ? 'error' : 'success');
         refreshCatalog(); fetchCategoriesAndBrands();

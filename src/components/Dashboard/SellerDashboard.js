@@ -215,7 +215,7 @@ const SellerDashboard = () => {
       setBulkBusy(true);
       setBulkProgress({ done: 0, total: bulkPreview.total_groups || bulkPreview.new_count, created: 0 });
       try {
-        const r = await importInBatches({ preview: bulkPreview, categoryOverrides: bulkChoices.overrides, onProgress: setBulkProgress });
+        const r = await importInBatches({ preview: bulkPreview, categoryOverrides: bulkChoices.overrides, uploadAnyway: bulkChoices.anyway, onProgress: setBulkProgress });
         const msg = `Imported ${r.created.toLocaleString('en-IN')} product${r.created === 1 ? '' : 's'}${r.errors.length ? ` (${r.errors.length} could not be saved)` : ''}`;
         (r.errors.length ? toast.error : toast.success)(msg + (r.created ? ' (waiting for admin approval)' : ''));
         fetchProducts();

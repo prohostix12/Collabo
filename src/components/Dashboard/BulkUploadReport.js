@@ -34,7 +34,7 @@ export const previewNote = (preview, filter) => {
 };
 
 
-export const BulkReport = ({ preview, defaultCategory = '', overrides = null }) => {
+export const BulkReport = ({ preview, defaultCategory = '', overrides = null, anyway = null }) => {
   const [busy, setBusy] = useState('');
   if (!preview?.dry_run || !preview.check_id) return null;
   const matches = preview.category_matches || {};
@@ -46,6 +46,7 @@ export const BulkReport = ({ preview, defaultCategory = '', overrides = null }) 
     try {
       const params = { check_id: preview.check_id, kind };
       if (overrides && Object.keys(overrides).length) params.category_overrides = JSON.stringify(overrides);
+      if (anyway && anyway.length) params.upload_anyway = JSON.stringify(anyway);
       if (defaultCategory) params.default_category = defaultCategory;
       const res = await api.get('/ecommerce/products/import-report/', { params, responseType: 'blob', timeout: 300000 });
       const name = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1]

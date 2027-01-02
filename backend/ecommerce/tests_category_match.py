@@ -302,6 +302,67 @@ class BulkUploadSameSkuTests(TestCase):
         self.assertEqual([i['status'] for i in items.values()], ['duplicate', 'skipped', 'skipped'])
 
 
+class UploadAnywayTests(TestCase):
+    """Products skipped only because their name or SKU matches another product can be
+    ticked "Upload anyway" in the preview; the recheck, the import and the report follow it."""
+
+    def setUp(self):
+        Category.objects.all().delete()
+        Category.objects.create(name='Home & Kitchen')
+        self.admin = User.objects.create_user(email='admin@example.com', username='admin', password='pass12345!', user_type='admin')
+        UserRole.objects.create(user=self.admin, role=Role.objects.get(slug='product-manager'))
+        Product.objects.create(seller=self.admin, name='Old Mug', category='Home & Kitchen', price=50, description='d', sku='MUG-1')
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def check(self, **extra):
+        rows = [{'Handle': h, 'Title': t, 'Type': 'Home & Kitchen', 'Variant SKU': sku, 'Variant Price': price,
+                 'Image Src': 'https://example.com/a.jpg'}
+                for h, t, sku, price in (('a', 'Old Mug', 'MUG-2', '100'),     # same name, other SKU
+                                         ('b', 'Tea Cup', 'MUG-1', '100'),     # same SKU, other name
+                                         ('c', 'Old Mug', 'MUG-1', '100'),     # already exists
+                                         ('d', 'Free Cup', 'CUP-0', '0'))]     # invalid price
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+        f = SimpleUploadedFile('p.csv', buf.getvalue().encode(), content_type='text/csv')
+        res = self.client.post(reverse('import-shopify-csv'), {'file': f, 'dry_run': 'true', **extra}, format='multipart')
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data
+
+    def test_only_name_or_sku_matches_can_be_uploaded_anyway(self):
+        data = self.check()
+        by = {i['handle']: i for i in data['items']}
+        self.assertEqual([by[h]['status'] for h in 'abcd'], ['skipped', 'skipped', 'duplicate', 'skipped'])
+        self.assertEqual([bool(by[h].get('can_upload_anyway')) for h in 'abcd'], [True, True, False, False])
+        self.assertEqual(data['can_upload_anyway_count'], 2)
+
+    def test_recheck_import_and_report_follow_the_ticks(self):
+        check_id = self.check()['check_id']
+        res = self.client.post(reverse('import-shopify-csv'),
+                               {'dry_run': 'true', 'check_id': check_id, 'upload_anyway': ['a', 'c', 'd']}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        by = {i['handle']: i for i in res.data['items']}
+        # Only the name/SKU skip is overridden; an exact match or a bad price stays as it was.
+        self.assertEqual([by[h]['status'] for h in 'abcd'], ['new', 'skipped', 'duplicate', 'skipped'])
+        self.assertEqual((by['a']['upload_anyway'], by['a']['anyway_why']), (True, 'Same name, different SKU'))
+        self.assertEqual((res.data['new_count'], res.data['upload_anyway_count'], res.data['can_upload_anyway_count']), (1, 1, 1))
+
+        report = self.client.get(reverse('import-report'), {'check_id': check_id, 'output': 'csv', 'kind': 'all',
+                                                            'upload_anyway': '["a"]'})
+        rows = {r['Product name'] + r['Line in file']: r for r in csv.DictReader(io.StringIO(report.content.decode('utf-8-sig')))
+                if r['Result'] in ('Will be added', 'Already exists', 'Skipped')}
+        self.assertEqual(rows['Old Mug2']['Why'], 'Will be added (uploaded anyway: same name, different sku)')
+
+        res = self.client.post(reverse('import-shopify-csv'), {'upload_id': check_id, 'offset': 0, 'limit': 50,
+                                                               'upload_anyway': ['a', 'b']}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['created_count'], 2)
+        self.assertEqual(sorted(Product.objects.filter(seller=self.admin).values_list('name', 'sku')),
+                         [('Old Mug', 'MUG-1'), ('Old Mug', 'MUG-2'), ('Tea Cup', 'MUG-1')])
+
+
 class PreviewItemsTests(SimpleTestCase):
     def test_products_needing_a_category_are_never_cut_off(self):
         from .views import _preview_items
