@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { COMPANY_ADDRESS_ONE_LINE } from '../../utils/company';
 
 const S = ({ title, children }) => (
   <div className="mb-8">
@@ -136,7 +137,7 @@ const PrivacyPolicy = () => {
           <div className="bg-gray-50 rounded-lg p-3 mt-2 text-[11px]">
             <p><strong>Name:</strong> Collabo Privacy Team</p>
             <p><strong>Email:</strong> <a href="mailto:privacy@collabo.com | +91 84481 19359" className="text-gray-900 underline">privacy@collabo.com | +91 84481 19359</a></p>
-            <p><strong>Address:</strong> Collabo Marketplace Inc., India</p>
+            <p><strong>Address:</strong> {COMPANY_ADDRESS_ONE_LINE}</p>
             <p className="mt-1 text-gray-400">Response time: Within 30 days of receiving the grievance</p>
           </div>
         </S>

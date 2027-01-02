@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { COMPANY_ADDRESS_ONE_LINE } from '../../utils/company';
 
 const S = ({ title, children }) => (
   <div className="mb-8">
@@ -138,6 +139,7 @@ const TermsConditions = () => {
         <S title="16. Contact Us">
           <div className="bg-gray-50 rounded-lg p-3 text-[11px]">
             <p><strong>Collabo Marketplace Inc.</strong></p>
+            <p>Address: {COMPANY_ADDRESS_ONE_LINE}</p>
             <p>Email: <a href="mailto:legal@collabo.com | +91 84481 19359" className="text-gray-900 underline">legal@collabo.com | +91 84481 19359</a></p>
             <p>Support: <a href="mailto:collaboproh@gmail.com" className="text-gray-900 underline">collaboproh@gmail.com</a></p>
           </div>

@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { AddressLines, COMPANY_MAPS_URL } from '../../utils/company';
 
 const ContactUs = () => {
   // SEO meta tags
@@ -26,12 +27,12 @@ const ContactUs = () => {
           </div>
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-gray-800">Office / Billing Address</h2>
-            <p className="text-gray-600">
-              Collabo Marketplace Inc.<br />
-              H-123, Sector 63,<br />
-              Noida, Uttar Pradesh, 201301<br />
-              India
-            </p>
+            <address className="not-italic text-gray-600 leading-relaxed">
+              <AddressLines />
+            </address>
+            <a href={COMPANY_MAPS_URL} target="_blank" rel="noopener noreferrer" className="inline-block text-sm text-blue-600 hover:underline">
+              View on Google Maps
+            </a>
           </div>
         </div>
       </div>

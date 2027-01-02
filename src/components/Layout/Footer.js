@@ -3,6 +3,7 @@ import { Mail, Phone, MapPin, ArrowRight, CheckCircle2, Loader2 } from 'lucide-r
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../../services/api';
+import { AddressLines, COMPANY_ADDRESS_SHORT, COMPANY_MAPS_URL } from '../../utils/company';
 
 const SUPPORT_PHONE = '+918448119359';
 const SUPPORT_PHONE_DISPLAY = '+91 84481 19359';
@@ -111,7 +112,7 @@ const Footer = () => {
                   +91 84481 19359
                 </a>
                 <a
-                  href="https://www.google.com/maps/search/?api=1&query=H-123%2C%20Sector%2063%2C%20Noida%2C%20Uttar%20Pradesh%20201301%2C%20India"
+                  href={COMPANY_MAPS_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Open Collabo's address in Google Maps"
@@ -120,7 +121,7 @@ const Footer = () => {
                   <div className="w-8 h-8 rounded-lg bg-[#1B5E6B]/5 group-hover:bg-[#1B5E6B]/10 flex items-center justify-center shrink-0 mt-0.5 transition-colors">
                     <MapPin className="w-3.5 h-3.5 text-[#1B5E6B]" />
                   </div>
-                  <span>Collabo Marketplace Inc.,<br/>H-123, Sector 63, Noida,<br/>Uttar Pradesh, 201301, India</span>
+                  <span><AddressLines /></span>
                 </a>
               </div>
             </div>
@@ -167,7 +168,7 @@ const Footer = () => {
             </p>
             <p className="text-[10px] text-slate-400 font-medium text-right sm:text-left">
               collaboproh@gmail.com &middot; +91 84481 19359<br/>
-              Address: H-123, Sector 63, Noida, UP, 201301, India
+              Address: {COMPANY_ADDRESS_SHORT}
             </p>
           </div>
         </div>
