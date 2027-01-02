@@ -124,7 +124,7 @@ class BulkUploadReportTests(TestCase):
         return self.client.post(reverse('import-shopify-csv'), {'file': f, 'dry_run': 'true', **extra}, format='multipart')
 
     def report(self, check_id, **params):
-        res = self.client.get(reverse('import-report'), {'check_id': check_id, **params})
+        res = self.client.get(reverse('import-report'), {'check_id': check_id, 'output': 'csv', **params})
         self.assertEqual(res.status_code, 200, getattr(res, 'data', ''))
         self.text = res.content.decode('utf-8-sig')
         rows = list(csv.DictReader(io.StringIO(self.text)))
@@ -161,6 +161,33 @@ class BulkUploadReportTests(TestCase):
         # With a default category, the unmatched product is no longer skipped.
         rows = self.report(check_id, default_category='Home & Kitchen')
         self.assertEqual([r['Product name'] for r in rows], ['Free', 'Old Bottle'])
+
+    def test_excel_report_is_formatted(self):
+        import openpyxl
+        rows = self.rows()
+        rows[0]['Body (HTML)'] = '<p>Line one</p>\n<p>Line two</p>'
+        for r in rows:
+            r['Unused Column'] = ''
+        check_id = self.preview(rows).data['check_id']
+        res = self.client.get(reverse('import-report'), {'check_id': check_id, 'kind': 'all'})
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('bulk-upload-report.xlsx', res['Content-Disposition'])
+        wb = openpyxl.load_workbook(io.BytesIO(res.content))
+        self.assertEqual(wb.sheetnames, ['Products', 'Summary'])
+        ws = wb['Products']
+        head = [c.value for c in ws[1]]
+        self.assertEqual(head[:5], ['Line in file', 'Result', 'Why', 'Product name', 'Reason (details)'])
+        self.assertNotIn('Unused Column', head)  # columns empty for every product are left out
+        self.assertEqual(ws.freeze_panes, 'E2')
+        self.assertEqual(ws.column_dimensions['D'].width, 55)
+        values = [c.value for row in ws.iter_rows(min_row=2) for c in row if isinstance(c.value, str)]
+        self.assertFalse(any('\n' in v for v in values))  # every row stays one line high
+        body = next(v for v in values if 'Line one' in v)
+        self.assertEqual(body, '<p>Line one</p> <p>Line two</p>')
+        self.assertEqual(ws.max_row, 7)
+        summary = {r[0]: r[1] for r in wb['Summary'].iter_rows(values_only=True) if r and r[0]}
+        self.assertEqual((summary['Will be added'], summary['Already exist'], summary['Skipped']), (3, 1, 2))
+        self.assertEqual(summary['File'], 'p.csv')
 
     def test_report_works_when_nothing_is_new_and_only_for_the_uploader(self):
         res = self.preview([self.rows()[3]])

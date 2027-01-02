@@ -3482,7 +3482,7 @@ def _import_path(user, upload_id):
     return os.path.join(IMPORT_DIR, f'{user.id}-{upload_id}.json')
 
 
-def _save_import(user, header, rows):
+def _save_import(user, header, rows, file_name=''):
     os.makedirs(IMPORT_DIR, exist_ok=True)
     cutoff = time.time() - 24 * 3600
     for name in os.listdir(IMPORT_DIR):
@@ -3494,7 +3494,7 @@ def _save_import(user, header, rows):
             pass
     upload_id = uuid.uuid4().hex
     with open(_import_path(user, upload_id), 'w', encoding='utf-8') as f:
-        json.dump({'header': header, 'rows': rows}, f)
+        json.dump({'header': header, 'rows': rows, 'file_name': file_name}, f)
     return upload_id
 
 
@@ -4237,7 +4237,7 @@ def import_shopify_csv(request):
         # again (upload_id, only when there is something to add), and so the skipped and
         # already-existing products can be downloaded (check_id, always).
         if not stored:
-            check_id = _save_import(user, header, file_rows)
+            check_id = _save_import(user, header, file_rows, getattr(csv_file, 'name', ''))
             summary['check_id'] = check_id
             summary['category_matches'] = dict(Counter(i.get('category_how') for i in items if i.get('category_how')))
             if new_count:
@@ -4344,11 +4344,11 @@ def _why(item):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def import_report(request):
-    """CSV of a previewed bulk upload, one line per product: what will happen to it and
+    """Report of a previewed bulk upload, one line per product: what will happen to it and
     why, the category in the file and the one used (and how it was found), the product it
-    duplicates, then every column of the file. ?check_id= from the preview, with the same
+    duplicates, then the file's columns. ?check_id= from the preview, with the same
     default_stock / default_category as the preview; ?kind=problems (skipped and already
-    existing, the default) or all."""
+    existing, the default) or all; ?output=xlsx (default, formatted Excel) or csv."""
     user = request.user
     stored = _import_path(user, str(request.query_params.get('check_id', '')).strip())
     if not (stored and os.path.exists(stored)):
@@ -4369,35 +4369,150 @@ def import_report(request):
     items.sort(key=lambda i: (order[i['status']], i.get('line') or 0))
 
     file_cols = [h for h in saved['header'] if h]
-    out = io.StringIO()
-    w = csv.writer(out)
-    w.writerow(['Line in file', 'Result', 'Why', 'Reason (details)', 'Product name', 'Category in file', 'Category used',
-                'How the category was found', 'Existing product ID', 'Existing product name', 'Existing price',
-                'Existing stock', *file_cols])
+    header = ['Line in file', 'Result', 'Why', 'Product name', 'Reason (details)', 'Category in file', 'Category used',
+              'How the category was found', 'Existing product ID', 'Existing product name', 'Existing price',
+              'Existing stock', *file_cols]
+    rows = []
     for i in items:
         row = plan['rows_of'].get(id(i), {})
         reason = i.get('reason', '')
         if i['status'] == 'new' and i.get('category_how') not in (None, '', 'exact'):
             reason = f'Category "{i.get("file_category") or i.get("category_from")}" not on the site; used "{i["category"]}"'
-        w.writerow([i.get('line') or '', REPORT_LABELS.get(i['status'], i['status']), _why(i), reason, i.get('name', ''),
-                    i.get('file_category', ''), i.get('category', ''), HOW_LABELS.get(i.get('category_how'), ''),
-                    i.get('existing_id', ''), i.get('existing_name', ''), i.get('existing_price', ''), i.get('existing_stock', ''),
-                    *[row.get(c, '') for c in file_cols]])
+        rows.append([i.get('line') or '', REPORT_LABELS.get(i['status'], i['status']), _why(i), i.get('name', ''), reason,
+                     i.get('file_category', ''), i.get('category', ''), HOW_LABELS.get(i.get('category_how'), ''),
+                     i.get('existing_id', ''), i.get('existing_name', ''), i.get('existing_price', ''), i.get('existing_stock', ''),
+                     *[row.get(c, '') for c in file_cols]])
     counts = Counter(i['status'] for i in plan['items'])
     why = Counter(_why(i) for i in items if i['status'] != 'new')
-    if why:
-        w.writerow([])
-        w.writerow(['Why', 'Products'])
-        for label, n in why.most_common():
-            w.writerow([label, n])
-    w.writerow([])
-    w.writerow([f'{len(plan["items"]):,} products in the file: {counts.get("new", 0):,} will be added, '
-                f'{counts.get("duplicate", 0):,} already exist, {counts.get("skipped", 0):,} skipped '
-                f'(checked {timezone.localtime():%Y-%m-%d %H:%M})'])
+    summary = [('Products in the file', len(plan['items'])), ('Will be added', counts.get('new', 0)),
+               ('Already exist', counts.get('duplicate', 0)), ('Skipped', counts.get('skipped', 0))]
+    now = timezone.localtime()
+    checked = f'{now:%Y-%m-%d %H:%M} {now.tzname() or ""}'.strip()
     name = 'bulk-upload-report' + ('' if kind == 'all' else '-skipped-and-existing')
-    resp = HttpResponse(('\ufeff' + out.getvalue()).encode('utf-8'), content_type='text/csv; charset=utf-8')
-    resp['Content-Disposition'] = f'attachment; filename="{name}.csv"'
+
+    if request.query_params.get('output') == 'csv':  # ('format' is taken by the REST framework)
+        out = io.StringIO()
+        w = csv.writer(out)
+        w.writerow(header)
+        w.writerows(rows)
+        if why:
+            w.writerow([])
+            w.writerow(['Why', 'Products'])
+            for label, n in why.most_common():
+                w.writerow([label, n])
+        w.writerow([])
+        w.writerow([f'{summary[0][1]:,} products in the file: {summary[1][1]:,} will be added, '
+                    f'{summary[2][1]:,} already exist, {summary[3][1]:,} skipped (checked {checked})'])
+        resp = HttpResponse(('\ufeff' + out.getvalue()).encode('utf-8'), content_type='text/csv; charset=utf-8')
+        resp['Content-Disposition'] = f'attachment; filename="{name}.csv"'
+        return resp
+
+    content = _report_xlsx(header, rows, summary, why, saved.get('file_name') or '', checked)
+    resp = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    resp['Content-Disposition'] = f'attachment; filename="{name}.xlsx"'
     return resp
+
+
+# Column widths (in characters) for the report's own columns and the usual file columns.
+_REPORT_WIDTHS = {
+    'Line in file': 9, 'Result': 15, 'Why': 36, 'Product name': 55, 'Reason (details)': 70,
+    'Category in file': 26, 'Category used': 28, 'How the category was found': 26, 'Existing product ID': 12,
+    'Existing product name': 50, 'Existing price': 12, 'Existing stock': 12,
+    'Title': 50, 'Body (HTML)': 40, 'Description': 40, 'Handle': 34, 'Tags': 30, 'Type': 24, 'Product Category': 40,
+    'Image Src': 40, 'Variant Image': 40, 'Main Image': 40, 'Additional Images': 40, 'Vendor': 18, 'Source File': 34,
+    'Variant SKU': 30, 'SKU': 30, 'Product Name': 50, 'Category': 26,
+}
+_RESULT_STYLE = {'Skipped': ('FDE2E2', '991B1B'), 'Already exists': ('FEF3C7', '92400E'), 'Will be added': ('DCFCE7', '166534')}
+
+
+def _report_xlsx(header, rows, summary, why, file_name, checked):
+    """The report as a formatted Excel file: sensible widths, one line per row (long text
+    stays in the cell instead of making rows tall), a frozen header with filters, the
+    product columns fixed while scrolling, coloured results, and a Summary sheet.
+    Written in openpyxl's low-memory mode, since a report can hold thousands of rows."""
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    # Leave out file columns that are empty for every product (Shopify exports have many).
+    fixed = 12
+    keep = list(range(fixed)) + [c for c in range(fixed, len(header)) if any(str(r[c]).strip() for r in rows)]
+    header = [header[c] for c in keep]
+    rows = [[r[c] for c in keep] for r in rows]
+
+    def text(v):
+        if isinstance(v, (int, float)):
+            return v
+        v = ILLEGAL_CHARACTERS_RE.sub('', ' '.join(str(v).split()))  # one line: no tall rows
+        return v[:32000]
+
+    def number(v, kind=int):
+        try:
+            return kind(v) if str(v).strip() != '' else ''
+        except (TypeError, ValueError):
+            return text(v)
+
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet('Products')
+    for col, title in enumerate(header, start=1):
+        ws.column_dimensions[get_column_letter(col)].width = _REPORT_WIDTHS.get(title, max(12, min(len(title) + 3, 34)))
+    ws.freeze_panes = 'E2'  # header row, and Line / Result / Why / Product name stay in view
+    ws.auto_filter.ref = f'A1:{get_column_letter(len(header))}{len(rows) + 1}'
+
+    head_font, head_fill = Font(bold=True, color='FFFFFF'), PatternFill('solid', fgColor='1F2937')
+    head_align = Alignment(vertical='center')
+    cells = []
+    for title in header:
+        c = WriteOnlyCell(ws, value=title)
+        c.font, c.fill, c.alignment = head_font, head_fill, head_align
+        cells.append(c)
+    ws.append(cells)
+
+    styles = {k: (PatternFill('solid', fgColor=bg), Font(bold=True, color=fg)) for k, (bg, fg) in _RESULT_STYLE.items()}
+    numeric = {'Line in file': int, 'Existing product ID': int, 'Existing stock': int, 'Existing price': float}
+    for r in rows:
+        out = []
+        for title, v in zip(header, r):
+            value = number(v, numeric[title]) if title in numeric else text(v)
+            if title == 'Result' and v in styles:
+                c = WriteOnlyCell(ws, value=value)
+                c.fill, c.font = styles[v]
+                out.append(c)
+            elif title == 'Why':
+                c = WriteOnlyCell(ws, value=value)
+                c.font = Font(bold=True)
+                out.append(c)
+            else:
+                out.append(value)
+        ws.append(out)
+
+    sm = wb.create_sheet('Summary')
+    sm.column_dimensions['A'].width = 42
+    sm.column_dimensions['B'].width = 14
+    title = WriteOnlyCell(sm, value='Bulk upload report')
+    title.font = Font(bold=True, size=14)
+    sm.append([title])
+    sm.append(['File', text(file_name)])
+    sm.append(['Checked', checked])
+    sm.append([])
+    for label, n in summary:
+        sm.append([label, n])
+    if why:
+        sm.append([])
+        heads = []
+        for v in ('Why', 'Products'):
+            c = WriteOnlyCell(sm, value=v)
+            c.font, c.fill = head_font, head_fill
+            heads.append(c)
+        sm.append(heads)
+        for label, n in why.most_common():
+            sm.append([label, n])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
 
 
 # ── Seller Storefront ────────────────────────────────────────────────────────

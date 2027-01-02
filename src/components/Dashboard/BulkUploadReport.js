@@ -29,7 +29,7 @@ export const previewNote = (preview, filter) => {
   if (!preview || filter === 'all') return '';
   const total = { new: preview.new_count ?? preview.created_count, duplicate: preview.duplicate_count, skipped: preview.skipped_count }[filter] || 0;
   const shown = (preview.items || []).filter((it) => (filter === 'new' ? it.status === 'new' || it.status === 'created' : it.status === filter)).length;
-  return total > shown ? `Showing the first ${shown.toLocaleString('en-IN')} of ${total.toLocaleString('en-IN')}. Download the CSV below for all of them.` : '';
+  return total > shown ? `Showing the first ${shown.toLocaleString('en-IN')} of ${total.toLocaleString('en-IN')}. Download the Excel report below for all of them.` : '';
 };
 
 
@@ -47,7 +47,7 @@ export const BulkReport = ({ preview, defaultStock = '', defaultCategory = '' })
       if (defaultCategory) params.default_category = defaultCategory;
       const res = await api.get('/ecommerce/products/import-report/', { params, responseType: 'blob', timeout: 300000 });
       const name = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1]
-        || (kind === 'all' ? 'bulk-upload-report.csv' : 'bulk-upload-report-skipped-and-existing.csv');
+        || (kind === 'all' ? 'bulk-upload-report.xlsx' : 'bulk-upload-report-skipped-and-existing.xlsx');
       const href = URL.createObjectURL(res.data);
       const a = document.createElement('a');
       a.href = href; a.download = name; a.click();
@@ -73,12 +73,12 @@ export const BulkReport = ({ preview, defaultStock = '', defaultCategory = '' })
         {problems > 0 && (
           <button type="button" disabled={!!busy} onClick={() => download('problems')}
             className={`${btn} border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200`}>
-            <Download className="h-4 w-4" /> {busy === 'problems' ? 'Preparing…' : `Skipped & existing (${fmt(problems)}) CSV`}
+            <Download className="h-4 w-4" /> {busy === 'problems' ? 'Preparing…' : `Skipped & existing (${fmt(problems)}) · Excel`}
           </button>
         )}
         <button type="button" disabled={!!busy} onClick={() => download('all')}
           className={`${btn} border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200`}>
-          <Download className="h-4 w-4" /> {busy === 'all' ? 'Preparing…' : 'Full report CSV'}
+          <Download className="h-4 w-4" /> {busy === 'all' ? 'Preparing…' : 'Full report · Excel'}
         </button>
       </div>
     </div>
