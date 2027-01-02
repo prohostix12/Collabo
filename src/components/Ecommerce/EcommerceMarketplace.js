@@ -1551,7 +1551,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [myOrderSearch, setMyOrderSearch] = useState('');
   const [myOrdersTab, setMyOrdersTab] = useState('orders'); // 'orders' | 'buy-again'
   const [bulkFile, setBulkFile] = useState(null);
-  const [bulkStock, setBulkStock] = useState('10');
   const [bulkCategory, setBulkCategory] = useState('');
   const [bulkProgress, setBulkProgress] = useState(null);
   const [bulkPreview, setBulkPreview] = useState(null);
@@ -1562,13 +1561,12 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
 
   const sendBulkCsv = async (dryRun) => {
     if (!bulkFile) { showToast('Choose a CSV file first', 'error'); return; }
-    const stock = bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0));
     // A previewed file is imported in batches, with progress, so big files don't time out.
     if (!dryRun && bulkPreview?.upload_id) {
       setBulkBusy(true);
       setBulkProgress({ done: 0, total: bulkPreview.total_groups || bulkPreview.new_count, created: 0 });
       try {
-        const r = await importInBatches({ preview: bulkPreview, defaultStock: stock, defaultCategory: bulkCategory, onProgress: setBulkProgress });
+        const r = await importInBatches({ preview: bulkPreview, defaultCategory: bulkCategory, onProgress: setBulkProgress });
         const msg = `Imported ${r.created.toLocaleString('en-IN')} product${r.created === 1 ? '' : 's'}${r.errors.length ? ` (${r.errors.length} could not be saved)` : ''}`;
         showToast(msg, r.errors.length ? 'error' : 'success');
         refreshCatalog(); fetchCategoriesAndBrands();
@@ -1587,7 +1585,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
     try {
       const form = new FormData();
       form.append('file', bulkFile);
-      form.append('default_stock', stock);
       if (bulkCategory) form.append('default_category', bulkCategory);
       if (dryRun) form.append('dry_run', 'true');
       const res = await api.post('/ecommerce/products/import-csv/', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
@@ -11412,8 +11409,6 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
           templates={[{ label: 'Inventory CSV template', onClick: () => downloadBulkTemplate(), icon: 'sheet' }]}
           file={bulkFile}
           onFile={(f) => { setBulkFile(f); setBulkPreview(null); }}
-          stock={bulkStock}
-          onStock={(v) => { setBulkStock(v); setBulkPreview(null); }}
           categoryField={(cls) => (
             <select id="bulk-default-category" value={bulkCategory} className={cls}
               onChange={(e) => { setBulkCategory(e.target.value); setBulkPreview(null); }}>

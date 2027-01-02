@@ -80,7 +80,7 @@ export default function BulkUploadDialog({
   title = 'Bulk upload products',
   subtitle = 'Add many products at once from an Excel or CSV file.',
   intro, templates = [], file, onFile, maxMb = 25,
-  stock, onStock, categoryField = null,
+  categoryField = null,
   preview, filter, onFilter, busy, progress,
   onPreview, onImport, onClose, reportCategory = '', note = '',
 }) {
@@ -94,7 +94,6 @@ export default function BulkUploadDialog({
   }, [busy, onClose]);
 
   const pick = (f) => { if (f) onFile(f); };
-  const stockValue = stock === '' ? '' : String(Math.max(0, parseInt(stock, 10) || 0));
   const done = preview && preview.dry_run === false;
   const items = (preview?.items || []).filter((it) => filter === 'all' || kindOf(it) === filter);
   const canImport = preview && preview.dry_run && preview.new_count > 0;
@@ -166,19 +165,14 @@ export default function BulkUploadDialog({
             </div>
           </Step>
 
-          <Step n="3" title="Options">
-            <div className="space-y-4">
-              <Field id="bulk-default-stock" label="Default stock" help="Used when the file's stock is 0 or blank.">
-                <input id="bulk-default-stock" type="number" min="0" inputMode="numeric" value={stock}
-                  onChange={(e) => onStock(e.target.value)} className={input} />
+          {/* Stock always comes from the file (blank means 0). */}
+          {categoryField && (
+            <Step n="3" title="Options">
+              <Field id="bulk-default-category" label="Unmatched category" help="For products whose category matches no existing one.">
+                {categoryField(input)}
               </Field>
-              {categoryField && (
-                <Field id="bulk-default-category" label="Unmatched category" help="For products whose category matches no existing one.">
-                  {categoryField(input)}
-                </Field>
-              )}
-            </div>
-          </Step>
+            </Step>
+          )}
 
           {preview && (
             <section className="space-y-4 border-t border-slate-200 pt-6 dark:border-slate-800">
@@ -224,7 +218,7 @@ export default function BulkUploadDialog({
               </div>
               {previewNote(preview, filter) && <p className="text-xs text-slate-500 dark:text-slate-400">{previewNote(preview, filter)}</p>}
 
-              <BulkReport preview={preview} defaultStock={stockValue} defaultCategory={reportCategory} />
+              <BulkReport preview={preview} defaultCategory={reportCategory} />
               {note && canImport && <p className="text-sm text-amber-700 dark:text-amber-300">{note}</p>}
             </section>
           )}

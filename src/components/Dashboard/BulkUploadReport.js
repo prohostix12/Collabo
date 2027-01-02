@@ -33,7 +33,7 @@ export const previewNote = (preview, filter) => {
 };
 
 
-export const BulkReport = ({ preview, defaultStock = '', defaultCategory = '' }) => {
+export const BulkReport = ({ preview, defaultCategory = '' }) => {
   const [busy, setBusy] = useState('');
   if (!preview?.dry_run || !preview.check_id) return null;
   const matches = preview.category_matches || {};
@@ -43,7 +43,7 @@ export const BulkReport = ({ preview, defaultStock = '', defaultCategory = '' })
   const download = async (kind) => {
     setBusy(kind);
     try {
-      const params = { check_id: preview.check_id, kind, default_stock: defaultStock };
+      const params = { check_id: preview.check_id, kind };
       if (defaultCategory) params.default_category = defaultCategory;
       const res = await api.get('/ecommerce/products/import-report/', { params, responseType: 'blob', timeout: 300000 });
       const name = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1]

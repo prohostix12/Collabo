@@ -184,7 +184,6 @@ const SellerDashboard = () => {
   // Bulk upload (Excel / CSV)
   const [showBulk, setShowBulk] = useState(false);
   const [bulkFile, setBulkFile] = useState(null);
-  const [bulkStock, setBulkStock] = useState('10');
   const [bulkPreview, setBulkPreview] = useState(null);
   const [bulkFilter, setBulkFilter] = useState('all');
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -208,13 +207,12 @@ const SellerDashboard = () => {
 
   const sendBulk = async (dryRun) => {
     if (!bulkFile) { toast.error('Choose a file first'); return; }
-    const stock = bulkStock === '' ? '' : String(Math.max(0, parseInt(bulkStock, 10) || 0));
     // A previewed file is imported in batches, with progress, so big files don't time out.
     if (!dryRun && bulkPreview?.upload_id) {
       setBulkBusy(true);
       setBulkProgress({ done: 0, total: bulkPreview.total_groups || bulkPreview.new_count, created: 0 });
       try {
-        const r = await importInBatches({ preview: bulkPreview, defaultStock: stock, onProgress: setBulkProgress });
+        const r = await importInBatches({ preview: bulkPreview, onProgress: setBulkProgress });
         const msg = `Imported ${r.created.toLocaleString('en-IN')} product${r.created === 1 ? '' : 's'}${r.errors.length ? ` (${r.errors.length} could not be saved)` : ''}`;
         (r.errors.length ? toast.error : toast.success)(msg + (r.created ? ' (waiting for admin approval)' : ''));
         fetchProducts();
@@ -233,7 +231,6 @@ const SellerDashboard = () => {
     try {
       const body = new FormData();
       body.append('file', bulkFile);
-      body.append('default_stock', stock);
       if (dryRun) body.append('dry_run', 'true');
       const res = await api.post('/ecommerce/products/import-csv/', body, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
       if (dryRun) {
@@ -3613,8 +3610,6 @@ const SellerDashboard = () => {
           ]}
           file={bulkFile}
           onFile={(f) => { setBulkFile(f); setBulkPreview(null); }}
-          stock={bulkStock}
-          onStock={(v) => { setBulkStock(v); setBulkPreview(null); }}
           preview={bulkPreview}
           filter={bulkFilter}
           onFilter={setBulkFilter}
