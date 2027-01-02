@@ -210,7 +210,7 @@ class BulkUploadReportTests(TestCase):
 
 
 class BulkUploadSameSkuTests(TestCase):
-    """A product whose SKU is already in the catalog, or earlier in the file, is skipped."""
+    """A product whose SKU is already in the catalog, or earlier in the file, already exists: not added."""
 
     def setUp(self):
         Category.objects.all().delete()
@@ -242,7 +242,7 @@ class BulkUploadSameSkuTests(TestCase):
         return {'Handle': name.lower().replace(' ', '-'), 'Title': name, 'Type': 'Home & Kitchen', 'Variant SKU': sku,
                 'Variant Price': '100', 'Image Src': 'https://example.com/a.jpg'}
 
-    def test_same_sku_as_the_catalog_or_earlier_in_the_file_is_skipped(self):
+    def test_same_sku_as_the_catalog_or_earlier_in_the_file_already_exists(self):
         items = self.preview(self.admin, [
             self.row('New Mug', ' mug-1 '),      # product SKU, other case and spaces
             self.row('New Shirt', 'SHIRT-M'),     # a variant's SKU
@@ -252,8 +252,8 @@ class BulkUploadSameSkuTests(TestCase):
             self.row('Bowl', ''),                 # no SKU: fine
         ])
         self.assertEqual({n: i['status'] for n, i in items.items()},
-                         {'New Mug': 'skipped', 'New Shirt': 'skipped', 'New Bear': 'skipped',
-                          'Plate A': 'new', 'Plate B': 'skipped', 'Bowl': 'new'})
+                         {'New Mug': 'duplicate', 'New Shirt': 'duplicate', 'New Bear': 'duplicate',
+                          'Plate A': 'new', 'Plate B': 'duplicate', 'Bowl': 'new'})
         self.assertIn(f'already used by product #{self.mug.id} "Old Mug"', items['New Mug']['reason'])
         self.assertEqual(items['New Mug']['existing_id'], self.mug.id)
         self.assertIn('(one of its variants)', items['New Shirt']['reason'])
@@ -263,12 +263,12 @@ class BulkUploadSameSkuTests(TestCase):
     def test_a_seller_is_only_blocked_by_their_own_skus(self):
         other = User.objects.create_user(email='o@example.com', username='o', password='pass12345!', user_type='seller')
         self.assertEqual(self.preview(other, [self.row('New Mug', 'MUG-1')])['New Mug']['status'], 'new')
-        self.assertEqual(self.preview(self.seller, [self.row('New Mug', 'MUG-1')])['New Mug']['status'], 'skipped')
+        self.assertEqual(self.preview(self.seller, [self.row('New Mug', 'MUG-1')])['New Mug']['status'], 'duplicate')
 
     def test_collabo_template_sku_in_specifications(self):
         row = {'Product Name': 'New Mug', 'Category': 'Home & Kitchen', 'Price': '100', 'Main Image': 'https://example.com/a.jpg',
                'Description': 'd', 'Specifications': 'SKU: MUG-1 | Colour: Red'}
-        self.assertEqual(self.preview(self.admin, [row])['New Mug']['status'], 'skipped')
+        self.assertEqual(self.preview(self.admin, [row])['New Mug']['status'], 'duplicate')
 
 
 class PreviewItemsTests(SimpleTestCase):
@@ -292,8 +292,8 @@ class WhyLabelTests(SimpleTestCase):
     def test_short_labels(self):
         from .views import _why
         cases = [
-            ({'status': 'skipped', 'reason': 'SKU "A1" is already used by product #5 "Mug"'}, 'Same SKU as a product in the store'),
-            ({'status': 'skipped', 'reason': 'SKU "A1" is repeated: line 4 of this file has it'}, 'Same SKU repeated in this file'),
+            ({'status': 'duplicate', 'reason': 'SKU "A1" is already used by product #5 "Mug"', 'existing_id': 5}, 'Same SKU as a product in the store'),
+            ({'status': 'duplicate', 'reason': 'SKU "A1" is repeated: line 4 of this file has it'}, 'Same SKU repeated in this file'),
             ({'status': 'skipped', 'reason': "Only photo rows: no Title, price or SKU (this product's main row is missing from the file)"}, 'Only photo rows (main row missing)'),
             ({'status': 'duplicate', 'reason': 'A product with this name already exists', 'existing_id': 3}, 'Same name as a product in the store'),
             ({'status': 'duplicate', 'reason': 'Repeated earlier in this file (only the first is added)'}, 'Same name repeated in this file'),

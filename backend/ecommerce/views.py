@@ -4027,19 +4027,20 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
     seen_skus = {}  # sku -> line of the file that will add it
 
     def sku_problem(sku, item):
-        """Marks the item skipped when its SKU is taken; True if so."""
+        """Marks the item "already exists" (not added) when its SKU is taken, by a product in the
+        store or by an earlier line of this file; True if so."""
         key = (sku or '').strip().lower()
         if not key:
             return False
         if key in existing_by_sku:
             found = dict(existing_by_sku[key])
             where = found.pop('_where', '')
-            item.update(status='skipped', sku=sku.strip(), **found,
+            item.update(status='duplicate', sku=sku.strip(), **found,
                         reason=f'SKU "{sku.strip()}" is already used by product #{found["existing_id"]} '
                                f'"{found["existing_name"]}"{where}')
             return True
         if key in seen_skus:
-            item.update(status='skipped', sku=sku.strip(),
+            item.update(status='duplicate', sku=sku.strip(),
                         reason=f'SKU "{sku.strip()}" is repeated: line {seen_skus[key]} of this file has it (only the first is added)')
             return True
         return False
@@ -4387,10 +4388,10 @@ def _why(item):
     reason, status = item.get('reason') or '', item['status']
     if status in ('new', 'created'):
         return 'Will be added'
-    if status == 'duplicate':
-        return 'Same name as a product in the store' if item.get('existing_id') else 'Same name repeated in this file'
     if reason.startswith('SKU "'):
         return 'Same SKU as a product in the store' if 'already used by product' in reason else 'Same SKU repeated in this file'
+    if status == 'duplicate':
+        return 'Same name as a product in the store' if item.get('existing_id') else 'Same name repeated in this file'
     for start, label in _WHY_SKIPPED:
         if label and reason.startswith(start):
             return label
