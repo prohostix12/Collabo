@@ -33,7 +33,7 @@ import { ProductsPanel, InventoryPanel, useProductList, useInventoryList, downlo
 import { EMPTY_CODES, InventoryCodeFields, codesOf } from '../Dashboard/InventoryImport';
 import WeeklyBestDealsSection from './WeeklyBestDealsSection';
 import KoreanFavoritesPicker from './KoreanFavoritesPicker';
-import BulkUploadDialog from '../Dashboard/BulkUploadDialog';
+import BulkUploadDialog, { useCategoryChoices } from '../Dashboard/BulkUploadDialog';
 import { LOW_STOCK_LIMIT, isLowStock } from '../../utils/stock';
 import DiscoverySections from './DiscoverySections';
 import SponsoredProducts from '../Ads/SponsoredProducts';
@@ -1556,8 +1556,10 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
   const [bulkPreview, setBulkPreview] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkFilter, setBulkFilter] = useState('all');
+  // Categories picked in the preview for products whose category wasn't found.
+  const bulkChoices = useCategoryChoices({ preview: bulkPreview, setPreview: setBulkPreview, defaultCategory: bulkCategory });
 
-  const closeBulkUpload = () => { setShowBulkUpload(false); setBulkFile(null); setBulkCategory(''); setBulkPreview(null); setBulkBusy(false); setBulkFilter('all'); };
+  const closeBulkUpload = () => { setShowBulkUpload(false); setBulkFile(null); setBulkCategory(''); setBulkPreview(null); setBulkBusy(false); setBulkFilter('all'); bulkChoices.reset(); };
 
   const sendBulkCsv = async (dryRun) => {
     if (!bulkFile) { showToast('Choose a CSV file first', 'error'); return; }
@@ -1566,7 +1568,7 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
       setBulkBusy(true);
       setBulkProgress({ done: 0, total: bulkPreview.total_groups || bulkPreview.new_count, created: 0 });
       try {
-        const r = await importInBatches({ preview: bulkPreview, defaultCategory: bulkCategory, onProgress: setBulkProgress });
+        const r = await importInBatches({ preview: bulkPreview, defaultCategory: bulkCategory, categoryOverrides: bulkChoices.overrides, onProgress: setBulkProgress });
         const msg = `Imported ${r.created.toLocaleString('en-IN')} product${r.created === 1 ? '' : 's'}${r.errors.length ? ` (${r.errors.length} could not be saved)` : ''}`;
         showToast(msg, r.errors.length ? 'error' : 'success');
         refreshCatalog(); fetchCategoriesAndBrands();
@@ -11408,10 +11410,10 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
           intro="Use the inventory template (Shopify product export layout): one product per Handle, with Title, Body (HTML), Type (the category), Variant Price, Variant Inventory Qty and Image Src. Extra photos go on extra rows with the same Handle. Products go into your existing categories; none are created, and products that already exist are skipped."
           templates={[{ label: 'Inventory CSV template', onClick: () => downloadBulkTemplate(), icon: 'sheet' }]}
           file={bulkFile}
-          onFile={(f) => { setBulkFile(f); setBulkPreview(null); }}
+          onFile={(f) => { setBulkFile(f); setBulkPreview(null); bulkChoices.reset(); }}
           categoryField={(cls) => (
             <select id="bulk-default-category" value={bulkCategory} className={cls}
-              onChange={(e) => { setBulkCategory(e.target.value); setBulkPreview(null); }}>
+              onChange={(e) => { setBulkCategory(e.target.value); setBulkPreview(null); bulkChoices.reset(); }}>
               <option value="">Skip those products</option>
               <CategoryOptions categories={categoriesList} />
             </select>
@@ -11421,7 +11423,9 @@ export default function EcommerceMarketplace({ inlineMode = false, onBackToSelec
           onFilter={setBulkFilter}
           busy={bulkBusy}
           progress={bulkProgress}
-          onPreview={() => sendBulkCsv(true)}
+          onPreview={() => { bulkChoices.reset(); sendBulkCsv(true); }}
+          categoryOptions={<CategoryOptions categories={categoriesList} />}
+          categoryChoices={bulkChoices}
           onImport={() => sendBulkCsv(false)}
           onClose={closeBulkUpload}
           reportCategory={bulkCategory}

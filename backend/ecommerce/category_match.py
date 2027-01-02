@@ -26,6 +26,7 @@ HOW_LABELS = {
     'shopify': 'From Shopify category',
     'keyword': 'From keywords',
     'tag': 'From the product tags',
+    'chosen': 'Chosen by you in the preview',
     'default': 'Default category you chose',
 }
 

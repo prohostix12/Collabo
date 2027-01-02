@@ -1,6 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, FileSpreadsheet, Upload, X } from 'lucide-react';
+import toast from 'react-hot-toast';
+import api from '../../services/api';
 import { BulkReport, categoryNote, previewNote } from './BulkUploadReport';
+
+// Categories the uploader picks in the preview for products whose category wasn't found.
+// Each pick rechecks the already uploaded file (no new upload) and updates the preview;
+// the import and the report use the same picks. A stale answer never replaces a newer one.
+export const useCategoryChoices = ({ preview, setPreview, defaultCategory }) => {
+  const [overrides, setOverrides] = useState({});
+  const [rechecking, setRechecking] = useState(false);
+  const seq = useRef(0);
+  const choose = async (handle, category) => {
+    const next = { ...overrides };
+    if (category) next[handle] = category; else delete next[handle];
+    setOverrides(next);
+    if (!preview?.check_id) return;
+    const mine = ++seq.current;
+    setRechecking(true);
+    try {
+      const body = { dry_run: 'true', check_id: preview.check_id, category_overrides: next };
+      if (defaultCategory) body.default_category = defaultCategory;
+      const res = await api.post('/ecommerce/products/import-csv/', body, { timeout: 180000 });
+      if (mine === seq.current) setPreview(res.data);
+    } catch (err) {
+      if (mine === seq.current) toast.error(err.response?.data?.error || 'Could not update the preview. Please try again.');
+    } finally {
+      if (mine === seq.current) setRechecking(false);
+    }
+  };
+  const reset = () => { seq.current += 1; setOverrides({}); setRechecking(false); };
+  return { overrides, rechecking, choose, reset };
+};
 
 // The bulk upload window, shared by the admin catalog and the seller dashboard. The parent
 // keeps the state and does the requests; this only lays them out.
@@ -49,8 +80,9 @@ const Field = ({ id, label, help, children }) => (
   </div>
 );
 
-const ItemRow = ({ it, done }) => {
+const ItemRow = ({ it, done, categoryOptions, chosen, onChoose, disabled }) => {
   const kind = kindOf(it);
+  const canChoose = !done && categoryOptions && onChoose && (it.category_missing || it.category_how === 'chosen');
   const meta = RESULTS.find((r) => r.key === kind) || RESULTS[2];
   const detail = kind === 'new'
     ? `${it.category}${categoryNote(it)} · ₹${it.price} · stock ${it.stock} · ${it.images} photo${it.images === 1 ? '' : 's'}${it.variants > 1 ? ` · ${it.variants} options in file (first one imported)` : ''}`
@@ -69,9 +101,24 @@ const ItemRow = ({ it, done }) => {
         <p className="truncate text-sm font-medium text-slate-900 dark:text-white" title={it.name || it.handle}>{it.name || it.handle}</p>
         <p className="truncate text-xs text-slate-500 dark:text-slate-400" title={detail}>{detail}</p>
       </div>
-      <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${meta.badge}`}>
-        {kind === 'new' && done ? 'Added' : meta.tag}
-      </span>
+      {canChoose ? (
+        <select
+          aria-label={`Category for ${it.name || it.handle}`}
+          value={chosen || ''}
+          disabled={disabled}
+          onChange={(e) => onChoose(it.handle, e.target.value)}
+          className={`h-9 w-48 shrink-0 rounded-lg border px-2 text-sm shadow-sm focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20 disabled:opacity-60 dark:bg-slate-800 dark:text-white ${chosen
+            ? 'border-emerald-400 bg-emerald-50/50 text-slate-900 dark:border-emerald-500/50'
+            : 'border-amber-400 bg-white text-slate-700 dark:border-amber-500/50'}`}
+        >
+          <option value="">Choose category…</option>
+          {categoryOptions}
+        </select>
+      ) : (
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${meta.badge}`}>
+          {kind === 'new' && done ? 'Added' : meta.tag}
+        </span>
+      )}
     </li>
   );
 };
@@ -83,6 +130,7 @@ export default function BulkUploadDialog({
   categoryField = null,
   preview, filter, onFilter, busy, progress,
   onPreview, onImport, onClose, reportCategory = '', note = '',
+  categoryOptions = null, categoryChoices = null,
 }) {
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -96,7 +144,10 @@ export default function BulkUploadDialog({
   const pick = (f) => { if (f) onFile(f); };
   const done = preview && preview.dry_run === false;
   const items = (preview?.items || []).filter((it) => filter === 'all' || kindOf(it) === filter);
+  const rechecking = !!categoryChoices?.rechecking;
   const canImport = preview && preview.dry_run && preview.new_count > 0;
+  const missing = preview?.dry_run ? preview.category_missing_count || 0 : 0;
+  const chosenCount = categoryChoices ? Object.keys(categoryChoices.overrides).length : 0;
   const pct = progress ? Math.round((progress.done / Math.max(1, progress.total)) * 100) : 0;
 
   return (
@@ -201,6 +252,20 @@ export default function BulkUploadDialog({
                 })}
               </div>
 
+              {categoryOptions && categoryChoices && (missing > 0 || chosenCount > 0) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+                  <p className="min-w-0 flex-1">
+                    {missing > 0
+                      ? `${fmt(missing)} product${missing === 1 ? ' was' : 's were'} skipped because the category wasn’t found. Choose a category for each on the right of the list.`
+                      : 'Every product now has a category.'}
+                    {chosenCount > 0 && ` ${fmt(chosenCount)} chosen so far.`}
+                  </p>
+                  {missing > 0 && filter !== 'skipped' && (
+                    <button type="button" onClick={() => onFilter('skipped')} className="text-sm font-medium text-orange-700 hover:text-orange-800 dark:text-orange-300">Show them</button>
+                  )}
+                </div>
+              )}
+
               <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
                 <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
                   <span>{filter === 'all' ? 'All products' : RESULTS.find((r) => r.key === filter)?.label}</span>
@@ -209,8 +274,12 @@ export default function BulkUploadDialog({
                   )}
                 </div>
                 {items.length ? (
-                  <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
-                    {items.map((it, i) => <ItemRow key={`${it.line || ''}-${i}`} it={it} done={done} />)}
+                  <ul className={`max-h-72 divide-y divide-slate-100 overflow-y-auto transition-opacity dark:divide-slate-800 ${rechecking ? 'opacity-60' : ''}`}>
+                    {items.map((it, i) => (
+                      <ItemRow key={`${it.handle || it.line || ''}-${i}`} it={it} done={done}
+                        categoryOptions={categoryOptions} chosen={categoryChoices?.overrides[it.handle]}
+                        onChoose={categoryChoices?.choose} disabled={busy} />
+                    ))}
                   </ul>
                 ) : (
                   <p className="px-4 py-6 text-center text-sm text-slate-500">No products to show here.</p>
@@ -218,7 +287,7 @@ export default function BulkUploadDialog({
               </div>
               {previewNote(preview, filter) && <p className="text-xs text-slate-500 dark:text-slate-400">{previewNote(preview, filter)}</p>}
 
-              <BulkReport preview={preview} defaultCategory={reportCategory} />
+              <BulkReport preview={preview} defaultCategory={reportCategory} overrides={categoryChoices?.overrides} />
               {note && canImport && <p className="text-sm text-amber-700 dark:text-amber-300">{note}</p>}
             </section>
           )}
@@ -227,7 +296,9 @@ export default function BulkUploadDialog({
         {/* Footer: always visible */}
         <div className="flex shrink-0 items-center gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="min-w-0 flex-1">
-            {progress ? (
+            {rechecking && !progress ? (
+              <p className="text-xs text-slate-500">Updating the preview with your categories…</p>
+            ) : progress ? (
               <div className="space-y-1.5">
                 <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
                   <div className="h-full rounded-full bg-orange-600 transition-all" style={{ width: `${pct}%` }} />
@@ -240,9 +311,11 @@ export default function BulkUploadDialog({
           </div>
           <button type="button" onClick={onClose} disabled={busy} className={secondaryBtn}>Cancel</button>
           {canImport ? (
-            <button type="button" onClick={onImport} disabled={busy} className={primaryBtn}>
+            <button type="button" onClick={onImport} disabled={busy || rechecking} className={primaryBtn}>
               {busy ? 'Importing…' : `Import ${fmt(preview.new_count)} product${preview.new_count === 1 ? '' : 's'}`}
             </button>
+          ) : preview?.dry_run ? (
+            <button type="button" disabled className={primaryBtn}>{rechecking ? 'Updating…' : 'Nothing to import yet'}</button>
           ) : (
             <button type="button" onClick={onPreview} disabled={busy || !file} className={primaryBtn}>
               {busy ? 'Checking file…' : 'Preview'}

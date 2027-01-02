@@ -3909,20 +3909,42 @@ def _preview_items(items, per_kind=PREVIEW_PER_KIND):
     """The products the upload window lists, in file order: up to per_kind of each result
     (to add, already existing, skipped), so a filter is never empty while its count isn't.
     The CSV report has all of them."""
-    kept, seen = [], Counter()
-    for i in items:
-        kind = 'new' if i['status'] in ('new', 'created') else i['status']
+    # Products whose category needs choosing (or was chosen) are picked first, so their
+    # dropdowns are never cut off; the list stays in file order.
+    needs_choice = lambda i: bool(i.get('category_missing') or i.get('category_how') == 'chosen')
+    picked, seen = set(), Counter()
+    for k in sorted(range(len(items)), key=lambda k: not needs_choice(items[k])):
+        kind = 'new' if items[k]['status'] in ('new', 'created') else items[k]['status']
         if seen[kind] < per_kind:
-            kept.append(i)
+            picked.add(k)
             seen[kind] += 1
-    return kept
+    return [items[k] for k in sorted(picked)]
+
+
+MAX_CATEGORY_OVERRIDES = 10000
+
+
+def _category_overrides(raw):
+    """{product key: category} the uploader chose in the preview for products whose category
+    wasn't found (the key is the item's handle: the Shopify Handle, or "Product #N").
+    Accepts a dict or its JSON text; anything else gives {}."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw) if raw.strip() else {}
+        except ValueError:
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k)[:255]: str(v).strip() for k, v in list(raw.items())[:MAX_CATEGORY_OVERRIDES]
+            if str(k).strip() and isinstance(v, str) and v.strip()}
 
 
 class ImportProblem(ValueError):
     """A file the bulk upload can't use; the message is shown to the uploader."""
 
 
-def _analyse_import(user, header, file_rows, default_stock=None, default_category='', offset=None, limit=None):
+def _analyse_import(user, header, file_rows, default_stock=None, default_category='', offset=None, limit=None,
+                    overrides=None):
     """Check every product of an upload file (or the slice offset:offset+limit) without
     saving anything. Each item says what will happen to that product and why; to_create
     holds the fields of the products to add. Raises ImportProblem for an unusable file."""
@@ -3933,6 +3955,8 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
         matcher.default_category = matcher.by_lower.get(raw_category.lower())
         if not matcher.default_category:
             raise ImportProblem(f'Category "{raw_category}" does not exist')
+    # Categories the uploader chose for single products; only existing categories count.
+    chosen = {key: matcher.by_lower[name.lower()] for key, name in (overrides or {}).items() if name.lower() in matcher.by_lower}
 
     header_names = {h.lower() for h in header}
     lines = {}  # group -> its first line in the file (the header is line 1)
@@ -4020,10 +4044,12 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
             if title.lower() in seen_titles:
                 item.update(status='duplicate', reason='Repeated earlier in this file (only the first is added)')
                 continue
-            fields, reason = _collabo_product(row, lambda cat: matcher.match([cat], taxonomy=cat, type_text=cat, title=title),
-                                              default_stock)
+            fields, reason = _collabo_product(
+                row, lambda cat: (chosen[handle], 'chosen', cat) if handle in chosen
+                else matcher.match([cat], taxonomy=cat, type_text=cat, title=title), default_stock)
             if reason:
-                item.update(status='skipped', reason=reason, file_category=(row.get('Category') or '').strip())
+                item.update(status='skipped', reason=reason, file_category=(row.get('Category') or '').strip(),
+                            category_missing=reason.startswith(('No existing category', 'Missing Category')))
                 continue
             sku = (row.get('SKU') or '').strip() or next(
                 (str(sp.get('value', '')) for sp in fields['specs'] if str(sp.get('name', '')).strip().lower() == 'sku'), '')
@@ -4089,11 +4115,14 @@ def _analyse_import(user, header, file_rows, default_stock=None, default_categor
         cat_names = _shopify_category_names(main, with_tags=False)
         tags = _shopify_tags(main)
         cat_raw = cat_names[0] if cat_names else (tags[0] if tags else '')
-        cat_name, cat_how, cat_from = matcher.match(
-            cat_names, taxonomy=_first_value(main, 'Product Category', 'Standardized Product Type'),
-            type_text=_first_value(main, 'Type', 'Custom Product Type'), title=title, tags=tags)
+        if handle in chosen:
+            cat_name, cat_how, cat_from = chosen[handle], 'chosen', cat_raw
+        else:
+            cat_name, cat_how, cat_from = matcher.match(
+                cat_names, taxonomy=_first_value(main, 'Product Category', 'Standardized Product Type'),
+                type_text=_first_value(main, 'Type', 'Custom Product Type'), title=title, tags=tags)
         if not cat_name:
-            item.update(status='skipped', file_category=cat_raw,
+            item.update(status='skipped', file_category=cat_raw, category_missing=True,
                         reason=(f'No existing category matches "{cat_raw}" (checked spelling, the Shopify category and keywords). '
                                 f'Choose a category for these products in the upload box, or put a site category in the Type column.'
                                 if cat_raw else 'Missing category (Type column)'))
@@ -4176,7 +4205,11 @@ def import_shopify_csv(request):
         return Response({'error': 'Only sellers or authorized catalog admins can import products'}, status=status.HTTP_403_FORBIDDEN)
 
     csv_file = request.FILES.get('file')
-    upload_id = str(request.data.get('upload_id', '')).strip()
+    dry_run = str(request.data.get('dry_run', '')).lower() in ('1', 'true', 'yes')
+    # Recheck: preview the already checked file again (with the categories chosen so far) without sending it again.
+    recheck_id = str(request.data.get('check_id', '')).strip() if dry_run else ''
+    overrides = _category_overrides(request.data.get('category_overrides'))
+    upload_id = str(request.data.get('upload_id', '')).strip() or recheck_id
     stored = _import_path(user, upload_id) if upload_id else None
     if upload_id and not (stored and os.path.exists(stored)):
         return Response({'error': 'This upload has expired. Choose the file and preview it again.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -4190,14 +4223,13 @@ def import_shopify_csv(request):
 
     # Batch mode: ?offset/limit import that slice of a previewed upload (upload_id).
     offset = limit = None
-    if stored:
+    if stored and not recheck_id:
         try:
             offset = max(0, int(request.data.get('offset', 0)))
             limit = max(1, min(int(request.data.get('limit', 200)), IMPORT_BATCH_MAX))
         except (TypeError, ValueError):
             return Response({'error': 'offset and limit must be whole numbers'}, status=status.HTTP_400_BAD_REQUEST)
 
-    dry_run = str(request.data.get('dry_run', '')).lower() in ('1', 'true', 'yes')
     default_stock = None
     raw_default = str(request.data.get('default_stock', '')).strip()
     if raw_default != '':
@@ -4217,7 +4249,8 @@ def import_shopify_csv(request):
             return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        plan = _analyse_import(user, header, file_rows, default_stock, request.data.get('default_category', ''), offset, limit)
+        plan = _analyse_import(user, header, file_rows, default_stock, request.data.get('default_category', ''), offset, limit,
+                               overrides=overrides)
     except ImportProblem as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
     file_format, items, to_create = plan['file_format'], plan['items'], plan['to_create']
@@ -4228,6 +4261,8 @@ def import_shopify_csv(request):
         'new_count': new_count,
         'duplicate_count': sum(1 for i in items if i['status'] == 'duplicate'),
         'skipped_count': sum(1 for i in items if i['status'] == 'skipped'),
+        'category_missing_count': sum(1 for i in items if i.get('category_missing')),
+        'category_chosen_count': sum(1 for i in items if i.get('category_how') == 'chosen'),
         'items': _preview_items(items),
     }
 
@@ -4236,8 +4271,8 @@ def import_shopify_csv(request):
         # Keep the checked rows so the import can follow in batches without sending the file
         # again (upload_id, only when there is something to add), and so the skipped and
         # already-existing products can be downloaded (check_id, always).
-        if not stored:
-            check_id = _save_import(user, header, file_rows, getattr(csv_file, 'name', ''))
+        if not stored or recheck_id:
+            check_id = recheck_id or _save_import(user, header, file_rows, getattr(csv_file, 'name', ''))
             summary['check_id'] = check_id
             summary['category_matches'] = dict(Counter(i.get('category_how') for i in items if i.get('category_how')))
             if new_count:
@@ -4359,7 +4394,8 @@ def import_report(request):
     default_stock = max(0, min(int(raw_stock), 100000)) if raw_stock.isdigit() else None
     try:
         plan = _analyse_import(user, saved['header'], saved['rows'], default_stock,
-                               request.query_params.get('default_category', ''))
+                               request.query_params.get('default_category', ''),
+                               overrides=_category_overrides(request.query_params.get('category_overrides', '')))
     except ImportProblem as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
     kind = request.query_params.get('kind', 'problems')

@@ -5,7 +5,7 @@ import api from './api';
 // onProgress({ done, total, created }) is called after every batch. If a batch fails, the
 // thrown error carries `partial` (what was imported so far); uploading the same file again
 // finishes the job, because products that already exist are skipped.
-export const importInBatches = async ({ preview, defaultStock, defaultCategory, onProgress }) => {
+export const importInBatches = async ({ preview, defaultStock, defaultCategory, categoryOverrides, onProgress }) => {
   const total = preview.total_groups || preview.total || 0;
   const limit = preview.batch_size || 200;
   const result = { created: 0, duplicates: 0, skipped: 0, errors: [], items: [] };
@@ -14,6 +14,7 @@ export const importInBatches = async ({ preview, defaultStock, defaultCategory, 
     const body = { upload_id: preview.upload_id, offset, limit };
     if (defaultStock !== undefined && defaultStock !== '') body.default_stock = defaultStock;
     if (defaultCategory) body.default_category = defaultCategory;
+    if (categoryOverrides && Object.keys(categoryOverrides).length) body.category_overrides = categoryOverrides;
     let res;
     try {
       res = await api.post('/ecommerce/products/import-csv/', body, { timeout: 120000 });

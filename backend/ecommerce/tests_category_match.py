@@ -1,3 +1,4 @@
+import json
 import csv
 import io
 
@@ -271,6 +272,14 @@ class BulkUploadSameSkuTests(TestCase):
 
 
 class PreviewItemsTests(SimpleTestCase):
+    def test_products_needing_a_category_are_never_cut_off(self):
+        from .views import _preview_items
+        items = [{'status': 'skipped', 'n': i} for i in range(300)] + [{'status': 'skipped', 'n': 300, 'category_missing': True}]
+        kept = _preview_items(items)
+        self.assertEqual(len(kept), 300)
+        self.assertIn(300, [i['n'] for i in kept])
+        self.assertEqual([i['n'] for i in kept], sorted(i['n'] for i in kept))  # file order kept
+
     def test_late_skipped_products_still_reach_the_preview(self):
         from .views import _preview_items
         items = [{'status': 'new', 'n': i} for i in range(305)] + [{'status': 'skipped', 'n': 305}, {'status': 'duplicate', 'n': 306}]
@@ -292,3 +301,60 @@ class WhyLabelTests(SimpleTestCase):
         ]
         for item, label in cases:
             self.assertEqual(_why(item), label, item)
+
+
+class ChooseCategoryInPreviewTests(TestCase):
+    """Products skipped because their category wasn't found can be given one in the preview."""
+
+    def setUp(self):
+        Category.objects.all().delete()
+        for name in ('Home & Kitchen', 'Toys'):
+            Category.objects.create(name=name)
+        self.admin = User.objects.create_user(email='admin@example.com', username='admin', password='pass12345!', user_type='admin')
+        UserRole.objects.create(user=self.admin, role=Role.objects.get(slug='product-manager'))
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def preview(self):
+        rows = [{'Handle': h, 'Title': t, 'Type': typ, 'Variant Price': '100', 'Image Src': 'https://example.com/a.jpg'}
+                for h, t, typ in (('mug', 'Steel Mug', 'Home & Kitchen'), ('zz-1', 'Mystery Thing', 'Zzz'), ('zz-2', 'Other Thing', 'Qqq'))]
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+        f = SimpleUploadedFile('p.csv', buf.getvalue().encode(), content_type='text/csv')
+        res = self.client.post(reverse('import-shopify-csv'), {'file': f, 'dry_run': 'true'}, format='multipart')
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data
+
+    def recheck(self, check_id, overrides):
+        res = self.client.post(reverse('import-shopify-csv'), {'dry_run': 'true', 'check_id': check_id, 'category_overrides': overrides}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data
+
+    def test_choose_a_category_then_import(self):
+        first = self.preview()
+        items = {i['handle']: i for i in first['items']}
+        self.assertTrue(items['zz-1']['category_missing'])
+        self.assertFalse(items['mug'].get('category_missing'))
+        self.assertEqual((first['new_count'], first['skipped_count'], first['category_missing_count']), (1, 2, 2))
+        self.assertEqual([i['handle'] for i in first['items']], ['mug', 'zz-1', 'zz-2'])  # file order
+
+        again = self.recheck(first['check_id'], {'zz-1': 'Toys', 'zz-2': 'No Such Category'})
+        items = {i['handle']: i for i in again['items']}
+        self.assertEqual((items['zz-1']['status'], items['zz-1']['category'], items['zz-1']['category_how']), ('new', 'Toys', 'chosen'))
+        self.assertEqual(items['zz-2']['status'], 'skipped')  # an unknown category is ignored
+        self.assertEqual((again['new_count'], again['skipped_count'], again['check_id'], again['upload_id']),
+                         (2, 1, first['check_id'], first['check_id']))
+
+        report = self.client.get(reverse('import-report'), {'check_id': first['check_id'], 'kind': 'all', 'output': 'csv',
+                                                            'category_overrides': json.dumps({'zz-1': 'Toys'})})
+        row = next(r for r in csv.DictReader(io.StringIO(report.content.decode('utf-8-sig'))) if r['Product name'] == 'Mystery Thing')
+        self.assertEqual((row['Result'], row['Category used'], row['How the category was found']), ('Will be added', 'Toys', 'Chosen by you in the preview'))
+
+        res = self.client.post(reverse('import-shopify-csv'), {'upload_id': again['upload_id'], 'offset': 0, 'limit': 50,
+                                                               'category_overrides': {'zz-1': 'Toys'}}, format='json')
+        self.assertEqual((res.status_code, res.data['created_count']), (200, 2))
+        self.assertEqual(Product.objects.get(name='Mystery Thing').category, 'Toys')
+        self.assertFalse(Product.objects.filter(name='Other Thing').exists())
+

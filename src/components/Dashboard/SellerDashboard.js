@@ -12,7 +12,7 @@ import {
   ResponsiveContainer, ComposedChart, Area, Line, Bar, BarChart, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from 'recharts';
-import BulkUploadDialog from './BulkUploadDialog';
+import BulkUploadDialog, { useCategoryChoices } from './BulkUploadDialog';
 import { LOW_STOCK_LIMIT, isLowStock } from '../../utils/stock';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
@@ -189,7 +189,9 @@ const SellerDashboard = () => {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState(null);
 
-  const closeBulk = () => { setShowBulk(false); setBulkFile(null); setBulkPreview(null); setBulkFilter('all'); setBulkBusy(false); };
+  // Categories picked in the preview for products whose category wasn't found.
+  const bulkChoices = useCategoryChoices({ preview: bulkPreview, setPreview: setBulkPreview });
+  const closeBulk = () => { setShowBulk(false); setBulkFile(null); setBulkPreview(null); setBulkFilter('all'); setBulkBusy(false); bulkChoices.reset(); };
 
   const downloadTemplate = async (fileFormat) => {
     try {
@@ -212,7 +214,7 @@ const SellerDashboard = () => {
       setBulkBusy(true);
       setBulkProgress({ done: 0, total: bulkPreview.total_groups || bulkPreview.new_count, created: 0 });
       try {
-        const r = await importInBatches({ preview: bulkPreview, onProgress: setBulkProgress });
+        const r = await importInBatches({ preview: bulkPreview, categoryOverrides: bulkChoices.overrides, onProgress: setBulkProgress });
         const msg = `Imported ${r.created.toLocaleString('en-IN')} product${r.created === 1 ? '' : 's'}${r.errors.length ? ` (${r.errors.length} could not be saved)` : ''}`;
         (r.errors.length ? toast.error : toast.success)(msg + (r.created ? ' (waiting for admin approval)' : ''));
         fetchProducts();
@@ -3609,13 +3611,15 @@ const SellerDashboard = () => {
             { label: 'CSV template', onClick: () => downloadTemplate('csv') },
           ]}
           file={bulkFile}
-          onFile={(f) => { setBulkFile(f); setBulkPreview(null); }}
+          onFile={(f) => { setBulkFile(f); setBulkPreview(null); bulkChoices.reset(); }}
           preview={bulkPreview}
           filter={bulkFilter}
           onFilter={setBulkFilter}
           busy={bulkBusy}
           progress={bulkProgress}
-          onPreview={() => sendBulk(true)}
+          onPreview={() => { bulkChoices.reset(); sendBulk(true); }}
+          categoryOptions={<CategoryOptions categories={categories} />}
+          categoryChoices={bulkChoices}
           onImport={() => sendBulk(false)}
           onClose={closeBulk}
           note="New products are reviewed by our team before they go live."
