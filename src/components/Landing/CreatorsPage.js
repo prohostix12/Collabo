@@ -22,6 +22,7 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
+import { COMPANY_ADDRESS_SHORT, COMPANY_NAME } from '../../utils/company';
 
 const MARKETPLACE_CATEGORIES = [
   { name: 'Fashion & Apparel', note: '10% Direct L1', img: '/images/seller-strip-dress.jpg' },
@@ -1367,8 +1368,9 @@ const CreatorsPage = () => {
       {/* Clean E-Commerce Footer */}
       <footer className="bg-white border-t border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[11px] text-gray-500">
-            Collabo Inc. All rights reserved. | info@collabo.co.in
+          <span className="text-[11px] text-gray-500 leading-relaxed">
+            &copy; {new Date().getFullYear()} {COMPANY_NAME}. All rights reserved. | info@collabo.co.in
+            <br />{COMPANY_ADDRESS_SHORT}
           </span>
           <div className="flex items-center gap-5 text-[11px]">
             <Link to="/" className="!text-gray-500 hover:!text-gray-800">Marketplace</Link>

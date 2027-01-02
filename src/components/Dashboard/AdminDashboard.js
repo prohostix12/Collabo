@@ -26,6 +26,7 @@ import StoreBuilder from './StoreBuilder';
 import AdminVariantManagement from './AdminVariantManagement';
 import AdminVariantHistory from './AdminVariantHistory';
 import RBACManagement from './RBACManagement';
+import { COMPANY_NAME } from '../../utils/company';
 
 const AdminDashboard = () => {
   const { user } = useAuth();
@@ -454,7 +455,7 @@ const AdminDashboard = () => {
             <span>·</span>
             <span>{user?.username || 'admin'}</span>
             <span>·</span>
-            <span>Collabo Inc.</span>
+            <span>{COMPANY_NAME}</span>
           </div>
         </div>
       </div>

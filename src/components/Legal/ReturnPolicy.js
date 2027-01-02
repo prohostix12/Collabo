@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { COMPANY_ADDRESS_ONE_LINE } from '../../utils/company';
 
 const S = ({ title, children }) => (
   <div className="mb-8">
@@ -127,6 +128,7 @@ const ReturnPolicy = () => {
           <div className="bg-gray-50 rounded-lg p-3 text-[11px]">
             <p>For return-related queries:</p>
             <p className="mt-1"><strong>Email:</strong> <a href="mailto:collaboproh@gmail.com" className="text-gray-900 underline">collaboproh@gmail.com | +91 84481 19359</a></p>
+            <p><strong>Address:</strong> {COMPANY_ADDRESS_ONE_LINE}</p>
             <p><strong>Response Time:</strong> Within 24 hours on business days</p>
           </div>
         </S>

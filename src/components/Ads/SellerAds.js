@@ -3,6 +3,7 @@ import { Megaphone, Wallet, MousePointerClick, Eye, Percent, Plus, Pause, Play, 
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import toast from 'react-hot-toast';
 import api from '../../services/api';
+import { COMPANY_ADDRESS_ONE_LINE } from '../../utils/company';
 import DatePicker, { todayStr } from './DatePicker';
 
 const STATUS = {
@@ -58,6 +59,7 @@ const printInvoice = (p, storeName) => {
   if (!w) return;
   w.document.write(`<html><head><title>${p.invoice_number}</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#0f172a}h1{font-size:20px}table{width:100%;border-collapse:collapse;margin-top:18px}td,th{padding:8px;border-bottom:1px solid #e2e8f0;text-align:left;font-size:13px}.r{text-align:right}.tot td{font-weight:700;border-top:2px solid #0f172a}</style></head><body>
     <h1>Collabo — Tax Invoice (Advertising Credits)</h1>
+    <p style="font-size:12px;color:#334155"><b>From:</b> ${COMPANY_ADDRESS_ONE_LINE}</p>
     <p>Invoice no: <b>${p.invoice_number}</b><br/>Date: ${new Date(p.paid_at).toLocaleDateString('en-IN')}<br/>Billed to: ${storeName || 'Seller'}<br/>Payment id: ${p.razorpay_payment_id || '-'}</p>
     <table><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr>
     <tr><td>Advertising credits</td><td class="r">${fmt(p.credits)}</td><td class="r">₹${p.price_per_credit}</td><td class="r">₹${p.subtotal}</td></tr>

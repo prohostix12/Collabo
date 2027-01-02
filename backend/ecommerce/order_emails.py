@@ -12,6 +12,7 @@ import threading
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from influencer_platform.company import COMPANY_ADDRESS, COMPANY_NAME
 from django.db import transaction
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,8 @@ def _wrap_html(title, name, intro_html, body_html='', cta_label='Visit Collabo',
 </td></tr>
 <tr><td style="background:#fafafa;border-top:1px solid #e4e4e7;padding:16px 24px;color:#71717a;font-size:12px;line-height:1.6;">
 Need help? Just reply to this email or write to <a href="mailto:info@collabo.co.in" style="color:{accent};text-decoration:none;">info@collabo.co.in</a>.<br>
-&copy; Collabo &middot; <a href="{SITE_URL}" style="color:#71717a;">collabokart.com</a>
+&copy; {html.escape(COMPANY_NAME)} &middot; <a href="{SITE_URL}" style="color:#71717a;">collabokart.com</a><br>
+{html.escape(COMPANY_ADDRESS)}
 </td></tr></table></td></tr></table></body></html>"""
 
 

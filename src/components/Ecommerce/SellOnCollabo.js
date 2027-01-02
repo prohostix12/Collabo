@@ -12,6 +12,7 @@ import {
 import { SELLER_TERMS_INTRO, SELLER_TERMS_SECTIONS } from './sellerTerms';
 import { getRoundedCategoryIcon } from './CategoryIcons';
 import DatePicker, { yearsAgoStr } from '../Ads/DatePicker';
+import { COMPANY_ADDRESS_SHORT, COMPANY_NAME } from '../../utils/company';
 
 const STEPS_INFO = [
   { step: '01', title: 'Create Account', desc: 'Sign up with email and phone. Takes under 2 minutes.' },
@@ -2470,7 +2471,7 @@ export default function SellOnCollabo({ page = 'home' }) {
 
       <footer className="bg-white border-t border-gray-200">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[11px] text-gray-500">Collabo Inc. All rights reserved. | collaboproh@gmail.com | +91 84481 19359</span>
+          <span className="text-[11px] text-gray-500 leading-relaxed">&copy; {new Date().getFullYear()} {COMPANY_NAME}. All rights reserved. | collaboproh@gmail.com | +91 84481 19359<br />{COMPANY_ADDRESS_SHORT}</span>
           <div className="flex items-center gap-5 text-[11px] text-gray-500">
             <a href="/privacy" className="hover:text-gray-800">Privacy Policy</a>
             <a href="/terms" className="hover:text-gray-800">Terms &amp; Conditions</a>
