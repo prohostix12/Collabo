@@ -126,8 +126,9 @@ class BulkUploadReportTests(TestCase):
     def report(self, check_id, **params):
         res = self.client.get(reverse('import-report'), {'check_id': check_id, **params})
         self.assertEqual(res.status_code, 200, getattr(res, 'data', ''))
-        rows = list(csv.DictReader(io.StringIO(res.content.decode('utf-8-sig'))))
-        return [r for r in rows if r['Result']]
+        self.text = res.content.decode('utf-8-sig')
+        rows = list(csv.DictReader(io.StringIO(self.text)))
+        return [r for r in rows if r['Result'] in ('Will be added', 'Already exists', 'Skipped')]
 
     def test_preview_finds_categories_and_says_how(self):
         res = self.preview(self.rows())
@@ -146,8 +147,11 @@ class BulkUploadReportTests(TestCase):
         rows = self.report(check_id)
         self.assertEqual([(r['Product name'], r['Result']) for r in rows],
                          [('Mystery', 'Skipped'), ('Free', 'Skipped'), ('Old Bottle', 'Already exists')])
-        self.assertIn('No existing category matches "Zzz"', rows[0]['Reason'])
-        self.assertIn('Invalid price', rows[1]['Reason'])
+        self.assertIn('No existing category matches "Zzz"', rows[0]['Reason (details)'])
+        self.assertEqual([r['Why'] for r in rows], ['No matching category', 'Invalid price', 'Same name as a product in the store'])
+        self.assertIn('Why,Products', self.text)  # a count per reason at the bottom
+        self.assertIn('No matching category,1', self.text)
+        self.assertIn('Invalid price', rows[1]['Reason (details)'])
         self.assertEqual((rows[2]['Existing product name'], rows[2]['Line in file']), ('Old Bottle', '5'))
         self.assertEqual(rows[0]['Handle'], 'mystery')  # the file's own columns follow
         full = self.report(check_id, kind='all')
@@ -245,3 +249,18 @@ class PreviewItemsTests(SimpleTestCase):
         kept = _preview_items(items)
         self.assertEqual(sum(1 for i in kept if i['status'] == 'new'), 300)
         self.assertEqual([i['n'] for i in kept if i['status'] != 'new'], [305, 306])  # in file order
+
+
+class WhyLabelTests(SimpleTestCase):
+    def test_short_labels(self):
+        from .views import _why
+        cases = [
+            ({'status': 'skipped', 'reason': 'SKU "A1" is already used by product #5 "Mug"'}, 'Same SKU as a product in the store'),
+            ({'status': 'skipped', 'reason': 'SKU "A1" is repeated: line 4 of this file has it'}, 'Same SKU repeated in this file'),
+            ({'status': 'skipped', 'reason': "Only photo rows: no Title, price or SKU (this product's main row is missing from the file)"}, 'Only photo rows (main row missing)'),
+            ({'status': 'duplicate', 'reason': 'A product with this name already exists', 'existing_id': 3}, 'Same name as a product in the store'),
+            ({'status': 'duplicate', 'reason': 'Repeated earlier in this file (only the first is added)'}, 'Same name repeated in this file'),
+            ({'status': 'new', 'reason': ''}, 'Will be added'),
+        ]
+        for item, label in cases:
+            self.assertEqual(_why(item), label, item)

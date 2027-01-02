@@ -4300,6 +4300,46 @@ def import_shopify_csv(request):
 
 REPORT_LABELS = {'new': 'Will be added', 'duplicate': 'Already exists', 'skipped': 'Skipped'}
 
+# Short, fixed labels for the report's "Why" column, so a spreadsheet can filter on them.
+# (start of the detailed reason, label), checked in order.
+_WHY_SKIPPED = (
+    ('SKU "', None),  # decided below: in the store, or repeated in the file
+    ('Only photo rows', 'Only photo rows (main row missing)'),
+    ('No existing category', 'No matching category'),
+    ('Missing category', 'Missing category'),
+    ('Missing Category', 'Missing category'),
+    ('Missing title', 'Missing title'),
+    ('Missing Product Name', 'Missing title'),
+    ('Invalid price', 'Invalid price'),
+    ('Invalid Price', 'Invalid price'),
+    ('Missing Price', 'Invalid price'),
+    ('Invalid Sale Price', 'Invalid sale price'),
+    ('Sale Price', 'Invalid sale price'),
+    ('Status is', 'Not active in the file'),
+    ('Not published', 'Not published in the file'),
+    ('Missing Main Image', 'Missing or invalid photo link'),
+    ('Main Image', 'Missing or invalid photo link'),
+    ('Additional Images', 'Missing or invalid photo link'),
+    ('Missing Description', 'Missing description'),
+    ('Invalid Stock', 'Invalid stock'),
+    ('Invalid Shipping', 'Invalid shipping charge'),
+)
+
+
+def _why(item):
+    """One short label saying why a product won't be added (or that it will)."""
+    reason, status = item.get('reason') or '', item['status']
+    if status in ('new', 'created'):
+        return 'Will be added'
+    if status == 'duplicate':
+        return 'Same name as a product in the store' if item.get('existing_id') else 'Same name repeated in this file'
+    if reason.startswith('SKU "'):
+        return 'Same SKU as a product in the store' if 'already used by product' in reason else 'Same SKU repeated in this file'
+    for start, label in _WHY_SKIPPED:
+        if label and reason.startswith(start):
+            return label
+    return 'Could not be saved' if reason else 'Skipped'
+
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
@@ -4331,7 +4371,7 @@ def import_report(request):
     file_cols = [h for h in saved['header'] if h]
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(['Line in file', 'Result', 'Reason', 'Product name', 'Category in file', 'Category used',
+    w.writerow(['Line in file', 'Result', 'Why', 'Reason (details)', 'Product name', 'Category in file', 'Category used',
                 'How the category was found', 'Existing product ID', 'Existing product name', 'Existing price',
                 'Existing stock', *file_cols])
     for i in items:
@@ -4339,11 +4379,17 @@ def import_report(request):
         reason = i.get('reason', '')
         if i['status'] == 'new' and i.get('category_how') not in (None, '', 'exact'):
             reason = f'Category "{i.get("file_category") or i.get("category_from")}" not on the site; used "{i["category"]}"'
-        w.writerow([i.get('line') or '', REPORT_LABELS.get(i['status'], i['status']), reason, i.get('name', ''),
+        w.writerow([i.get('line') or '', REPORT_LABELS.get(i['status'], i['status']), _why(i), reason, i.get('name', ''),
                     i.get('file_category', ''), i.get('category', ''), HOW_LABELS.get(i.get('category_how'), ''),
                     i.get('existing_id', ''), i.get('existing_name', ''), i.get('existing_price', ''), i.get('existing_stock', ''),
                     *[row.get(c, '') for c in file_cols]])
     counts = Counter(i['status'] for i in plan['items'])
+    why = Counter(_why(i) for i in items if i['status'] != 'new')
+    if why:
+        w.writerow([])
+        w.writerow(['Why', 'Products'])
+        for label, n in why.most_common():
+            w.writerow([label, n])
     w.writerow([])
     w.writerow([f'{len(plan["items"]):,} products in the file: {counts.get("new", 0):,} will be added, '
                 f'{counts.get("duplicate", 0):,} already exist, {counts.get("skipped", 0):,} skipped '
